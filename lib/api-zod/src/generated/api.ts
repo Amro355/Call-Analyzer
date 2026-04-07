@@ -100,7 +100,11 @@ export const GetCallsQueryParams = zod.object({
   date_from: zod.coerce.string().optional(),
   date_to: zod.coerce.string().optional(),
   search: zod.coerce.string().optional(),
-  first_only: zod.coerce.boolean().optional(),
+  first_only: zod.union([
+    zod.literal("true").transform(() => true as const),
+    zod.literal("false").transform(() => false as const),
+    zod.boolean(),
+  ]).optional(),
   page: zod.coerce.number().default(getCallsQueryPageDefault),
   limit: zod.coerce.number().default(getCallsQueryLimitDefault),
 });

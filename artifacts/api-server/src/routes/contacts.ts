@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { getDb } from "../lib/database";
 import {
   GetContactsResponse,
+  GetContactsQueryParams,
   GetContactHistoryResponse,
   UpsertContactBody,
   UpsertContactResponse,
@@ -15,7 +16,8 @@ const router: IRouter = Router();
 
 router.get("/contacts", async (req, res): Promise<void> => {
   const db = getDb();
-  const search = typeof req.query.search === "string" ? req.query.search : null;
+  const parsed = GetContactsQueryParams.safeParse(req.query);
+  const search = parsed.success ? (parsed.data.search ?? null) : null;
 
   let contacts;
   if (search) {
