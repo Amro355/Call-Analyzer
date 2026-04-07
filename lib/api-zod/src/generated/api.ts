@@ -141,6 +141,7 @@ export const GetMissedCallsResponse = zod.object({
       name: zod.string().nullish(),
       count: zod.number(),
       lastAttempt: zod.string(),
+      callbackDone: zod.number(),
     }),
   ),
   hourlyMissed: zod.array(
@@ -167,6 +168,7 @@ export const GetContactsResponseItem = zod.object({
   last_seen: zod.string().nullish(),
   tags: zod.string().nullish(),
   notes: zod.string().nullish(),
+  callback_done: zod.number().optional(),
 });
 export const GetContactsResponse = zod.array(GetContactsResponseItem);
 
@@ -189,6 +191,7 @@ export const UpsertContactResponse = zod.object({
   last_seen: zod.string().nullish(),
   tags: zod.string().nullish(),
   notes: zod.string().nullish(),
+  callback_done: zod.number().optional(),
 });
 
 /**
@@ -208,6 +211,7 @@ export const GetContactHistoryResponse = zod.object({
     last_seen: zod.string().nullish(),
     tags: zod.string().nullish(),
     notes: zod.string().nullish(),
+    callback_done: zod.number().optional(),
   }),
   calls: zod.array(
     zod.object({
@@ -223,6 +227,22 @@ export const GetContactHistoryResponse = zod.object({
       synced_at: zod.string(),
     }),
   ),
+});
+
+/**
+ * @summary Mark a missed caller as called back (or not)
+ */
+export const UpdateCallbackStatusParams = zod.object({
+  phone: zod.coerce.string(),
+});
+
+export const UpdateCallbackStatusBody = zod.object({
+  callback_done: zod.boolean(),
+});
+
+export const UpdateCallbackStatusResponse = zod.object({
+  success: zod.boolean(),
+  callback_done: zod.number(),
 });
 
 /**
@@ -245,6 +265,8 @@ export const GetDailyAnalyticsResponseItem = zod.object({
   outgoing: zod.number(),
   missed: zod.number(),
   rejected: zod.number(),
+  newCallers: zod.number(),
+  returningCallers: zod.number(),
 });
 export const GetDailyAnalyticsResponse = zod.array(
   GetDailyAnalyticsResponseItem,

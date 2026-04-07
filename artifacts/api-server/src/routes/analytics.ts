@@ -49,13 +49,16 @@ router.get("/analytics/daily", async (_req, res): Promise<void> => {
 
     const rows = db
       .prepare(
-        `SELECT type, COUNT(*) as count FROM calls
+        `SELECT type, COUNT(*) as count,
+                SUM(CASE WHEN is_first_call = 1 THEN 1 ELSE 0 END) as new_count
+         FROM calls
          WHERE timestamp >= ? AND timestamp < ?
          GROUP BY type`,
       )
       .all(d.toISOString(), dEnd.toISOString()) as Array<{
       type: string;
       count: number;
+      new_count: number;
     }>;
 
     const day = {
@@ -64,12 +67,16 @@ router.get("/analytics/daily", async (_req, res): Promise<void> => {
       outgoing: 0,
       missed: 0,
       rejected: 0,
+      newCallers: 0,
+      returningCallers: 0,
     };
     for (const row of rows) {
       if (row.type === "INCOMING") day.incoming = row.count;
       else if (row.type === "OUTGOING") day.outgoing = row.count;
       else if (row.type === "MISSED") day.missed = row.count;
       else if (row.type === "REJECTED") day.rejected = row.count;
+      day.newCallers += row.new_count;
+      day.returningCallers += row.count - row.new_count;
     }
     result.push(day);
   }

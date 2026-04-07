@@ -62,6 +62,13 @@ function initSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_calls_phone ON calls(phone);
     CREATE INDEX IF NOT EXISTS idx_calls_device ON calls(device_id);
   `);
+
+  // Migrations: add new columns to existing tables if they don't exist yet
+  try {
+    db.exec(`ALTER TABLE contacts ADD COLUMN callback_done INTEGER DEFAULT 0`);
+  } catch {
+    // Column already exists — safe to ignore
+  }
 }
 
 function shouldSeed(db: Database.Database): boolean {

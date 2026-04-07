@@ -99,6 +99,7 @@ export interface Contact {
   tags?: string | null;
   /** @nullable */
   notes?: string | null;
+  callback_done?: number;
 }
 
 export interface ContactHistory {
@@ -163,6 +164,7 @@ export interface FrequentMissedCaller {
   name?: string | null;
   count: number;
   lastAttempt: string;
+  callbackDone: number;
 }
 
 export interface MissedStats {
@@ -194,6 +196,17 @@ export interface DailyData {
   outgoing: number;
   missed: number;
   rejected: number;
+  newCallers: number;
+  returningCallers: number;
+}
+
+export interface UpdateCallbackRequest {
+  callback_done: boolean;
+}
+
+export interface UpdateCallbackResponse {
+  success: boolean;
+  callback_done: number;
 }
 
 export interface SheetsExportResponse {

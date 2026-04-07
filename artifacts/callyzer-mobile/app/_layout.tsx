@@ -8,17 +8,17 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { setBaseUrl } from "@workspace/api-client-react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
-setBaseUrl(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
+export const SERVER_URL_KEY = "callyzer_server_url";
 
-// Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient();
@@ -38,14 +38,30 @@ export default function RootLayout() {
     Inter_600SemiBold,
     Inter_700Bold,
   });
+  const [urlReady, setUrlReady] = useState(false);
 
   useEffect(() => {
-    if (fontsLoaded || fontError) {
+    async function initServerUrl() {
+      try {
+        const stored = await AsyncStorage.getItem(SERVER_URL_KEY);
+        const defaultUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+        setBaseUrl(stored ?? defaultUrl);
+      } catch {
+        setBaseUrl(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
+      } finally {
+        setUrlReady(true);
+      }
+    }
+    initServerUrl();
+  }, []);
+
+  useEffect(() => {
+    if ((fontsLoaded || fontError) && urlReady) {
       SplashScreen.hideAsync();
     }
-  }, [fontsLoaded, fontError]);
+  }, [fontsLoaded, fontError, urlReady]);
 
-  if (!fontsLoaded && !fontError) return null;
+  if ((!fontsLoaded && !fontError) || !urlReady) return null;
 
   return (
     <SafeAreaProvider>

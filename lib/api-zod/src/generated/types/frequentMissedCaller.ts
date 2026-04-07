@@ -12,4 +12,5 @@ export interface FrequentMissedCaller {
   name?: string | null;
   count: number;
   lastAttempt: string;
+  callbackDone: number;
 }

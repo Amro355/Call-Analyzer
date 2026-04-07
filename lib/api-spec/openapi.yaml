@@ -193,6 +193,37 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /contacts/{phone}/callback:
+    patch:
+      operationId: updateCallbackStatus
+      tags: [contacts]
+      summary: Mark a missed caller as called back (or not)
+      parameters:
+        - name: phone
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCallbackRequest"
+      responses:
+        "200":
+          description: Updated status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateCallbackResponse"
+        "404":
+          description: Contact not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /analytics/hourly:
     get:
       operationId: getHourlyAnalytics
@@ -408,6 +439,8 @@ components:
           type: ["string", "null"]
         notes:
           type: ["string", "null"]
+        callback_done:
+          type: integer
       required:
         - id
         - phone
@@ -558,10 +591,13 @@ components:
           type: integer
         lastAttempt:
           type: string
+        callbackDone:
+          type: integer
       required:
         - phone
         - count
         - lastAttempt
+        - callbackDone
 
     MissedStats:
       type: object
@@ -633,12 +669,37 @@ components:
           type: integer
         rejected:
           type: integer
+        newCallers:
+          type: integer
+        returningCallers:
+          type: integer
       required:
         - date
         - incoming
         - outgoing
         - missed
         - rejected
+        - newCallers
+        - returningCallers
+
+    UpdateCallbackRequest:
+      type: object
+      properties:
+        callback_done:
+          type: boolean
+      required:
+        - callback_done
+
+    UpdateCallbackResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        callback_done:
+          type: integer
+      required:
+        - success
+        - callback_done
 
     SheetsExportResponse:
       type: object

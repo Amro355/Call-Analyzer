@@ -20,4 +20,5 @@ export interface Contact {
   tags?: string | null;
   /** @nullable */
   notes?: string | null;
+  callback_done?: number;
 }

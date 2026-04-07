@@ -66,8 +66,8 @@ export default function TabLayout() {
       <Tabs.Screen
         name="sync"
         options={{
-          title: "المزامنة",
-          tabBarIcon: ({ color }) => <Feather name="refresh-cw" size={22} color={color} />,
+          title: "الإعداد",
+          tabBarIcon: ({ color }) => <Feather name="settings" size={22} color={color} />,
         }}
       />
     </Tabs>

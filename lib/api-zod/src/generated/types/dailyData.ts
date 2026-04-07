@@ -12,4 +12,6 @@ export interface DailyData {
   outgoing: number;
   missed: number;
   rejected: number;
+  newCallers: number;
+  returningCallers: number;
 }

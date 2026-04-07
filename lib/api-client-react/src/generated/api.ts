@@ -32,6 +32,8 @@ import type {
   SheetsExportResponse,
   SyncRequest,
   SyncResponse,
+  UpdateCallbackRequest,
+  UpdateCallbackResponse,
   UpsertContactRequest,
 } from "./api.schemas";
 
@@ -717,6 +719,96 @@ export function useGetContactHistory<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Mark a missed caller as called back (or not)
+ */
+export const getUpdateCallbackStatusUrl = (phone: string) => {
+  return `/api/contacts/${phone}/callback`;
+};
+
+export const updateCallbackStatus = async (
+  phone: string,
+  updateCallbackRequest: UpdateCallbackRequest,
+  options?: RequestInit,
+): Promise<UpdateCallbackResponse> => {
+  return customFetch<UpdateCallbackResponse>(
+    getUpdateCallbackStatusUrl(phone),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(updateCallbackRequest),
+    },
+  );
+};
+
+export const getUpdateCallbackStatusMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateCallbackStatus>>,
+    TError,
+    { phone: string; data: BodyType<UpdateCallbackRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateCallbackStatus>>,
+  TError,
+  { phone: string; data: BodyType<UpdateCallbackRequest> },
+  TContext
+> => {
+  const mutationKey = ["updateCallbackStatus"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateCallbackStatus>>,
+    { phone: string; data: BodyType<UpdateCallbackRequest> }
+  > = (props) => {
+    const { phone, data } = props ?? {};
+
+    return updateCallbackStatus(phone, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateCallbackStatusMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateCallbackStatus>>
+>;
+export type UpdateCallbackStatusMutationBody = BodyType<UpdateCallbackRequest>;
+export type UpdateCallbackStatusMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Mark a missed caller as called back (or not)
+ */
+export const useUpdateCallbackStatus = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateCallbackStatus>>,
+    TError,
+    { phone: string; data: BodyType<UpdateCallbackRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateCallbackStatus>>,
+  TError,
+  { phone: string; data: BodyType<UpdateCallbackRequest> },
+  TContext
+> => {
+  return useMutation(getUpdateCallbackStatusMutationOptions(options));
+};
 
 /**
  * @summary Calls by hour of day

@@ -32,4 +32,6 @@ export * from "./syncCallItem";
 export * from "./syncCallItemType";
 export * from "./syncRequest";
 export * from "./syncResponse";
+export * from "./updateCallbackRequest";
+export * from "./updateCallbackResponse";
 export * from "./upsertContactRequest";

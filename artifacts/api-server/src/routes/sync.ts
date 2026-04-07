@@ -48,30 +48,25 @@ router.post("/sync", async (req, res): Promise<void> => {
   let synced = 0;
   let firstCallers = 0;
   let skipped = 0;
-  const newCallObjects: Array<{ phone: string; caller_name: string | null; type: string; duration: number; timestamp: string; device_id: string; is_first_call: number }> = [];
+  const newCallObjects: Array<{
+    phone: string;
+    caller_name: string | null;
+    type: string;
+    duration: number;
+    timestamp: string;
+    device_id: string;
+    is_first_call: number;
+  }> = [];
 
   const tx = db.transaction(() => {
     for (const call of calls) {
+      // Determine if this is a new contact BEFORE inserting the call
       const existing = db
         .prepare("SELECT id FROM contacts WHERE phone = ?")
         .get(call.phone);
       const isFirst = existing ? 0 : 1;
 
-      if (isFirst) {
-        insertContact.run(
-          call.phone,
-          call.caller_name ?? null,
-          call.timestamp,
-          call.timestamp,
-        );
-        firstCallers++;
-      } else {
-        if (call.caller_name) {
-          updateContactName.run(call.caller_name, call.phone);
-        }
-        updateContact.run(call.timestamp, call.phone);
-      }
-
+      // Attempt to insert the call (IGNORE means duplicate call_id is skipped)
       const result = insertCall.run(
         call.call_id,
         device_id,
@@ -84,6 +79,21 @@ router.post("/sync", async (req, res): Promise<void> => {
       );
 
       if (result.changes > 0) {
+        // Call was successfully inserted — now update contact stats
+        if (isFirst) {
+          insertContact.run(
+            call.phone,
+            call.caller_name ?? null,
+            call.timestamp,
+            call.timestamp,
+          );
+          firstCallers++;
+        } else {
+          if (call.caller_name) {
+            updateContactName.run(call.caller_name, call.phone);
+          }
+          updateContact.run(call.timestamp, call.phone);
+        }
         synced++;
         newCallObjects.push({
           phone: call.phone,

@@ -7,8 +7,7 @@ import { registerSheetsClient } from "./lib/sheets";
 import { getUncachableGoogleSheetClient } from "./lib/sheetsClient";
 
 // Wire up Google Sheets OAuth client (Replit connector: google-sheet)
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-registerSheetsClient(getUncachableGoogleSheetClient as () => Promise<any>);
+registerSheetsClient(getUncachableGoogleSheetClient);
 
 const app: Express = express();
 

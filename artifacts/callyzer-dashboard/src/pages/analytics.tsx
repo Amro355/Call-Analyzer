@@ -13,6 +13,8 @@ import {
   PieChart,
   Pie,
   Cell,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -27,6 +29,15 @@ const PIE_COLORS = [
   "hsl(142,76%,36%)",
   "hsl(0,84%,60%)",
 ];
+
+const tooltipStyle = {
+  contentStyle: {
+    background: "hsl(var(--card))",
+    border: "1px solid hsl(var(--border))",
+    borderRadius: 8,
+    fontSize: 12,
+  },
+};
 
 export default function AnalyticsPage() {
   const { data: hourly, isLoading: hourlyLoading } = useGetHourlyAnalytics();
@@ -43,7 +54,13 @@ export default function AnalyticsPage() {
       واردة: d.incoming,
       فائتة: d.missed,
       صادرة: d.outgoing,
-      مرفوضة: d.rejected,
+    })) ?? [];
+
+  const callersTrendData =
+    daily?.slice(-30).map((d) => ({
+      date: d.date.slice(5),
+      جديد: d.newCallers,
+      عائد: d.returningCallers,
     })) ?? [];
 
   const pieData = dashboard
@@ -61,18 +78,10 @@ export default function AnalyticsPage() {
       مكالمات: d.call_count,
     })) ?? [];
 
-  const tooltipStyle = {
-    contentStyle: {
-      background: "hsl(var(--card))",
-      border: "1px solid hsl(var(--border))",
-      borderRadius: 8,
-      fontSize: 12,
-    },
-  };
-
   return (
     <Layout title="التحليلات">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Daily trend chart */}
         <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2" data-testid="daily-trend-chart">
           <h3 className="font-semibold text-sm mb-4">الاتجاه اليومي (30 يوم)</h3>
           {dailyLoading ? (
@@ -93,6 +102,44 @@ export default function AnalyticsPage() {
           )}
         </div>
 
+        {/* New vs returning callers chart */}
+        <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2" data-testid="new-vs-returning-chart">
+          <h3 className="font-semibold text-sm mb-1">المتصلون الجدد مقابل العائدون (30 يوم)</h3>
+          <p className="text-xs text-muted-foreground mb-4">مقارنة المتصلين الذين اتصلوا لأول مرة مع المتصلين المعتادين</p>
+          {dailyLoading ? (
+            <div className="h-48 bg-muted rounded-lg animate-pulse" />
+          ) : (
+            <ResponsiveContainer width="100%" height={200}>
+              <AreaChart data={callersTrendData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" interval={4} />
+                <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
+                <Tooltip {...tooltipStyle} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Area
+                  type="monotone"
+                  dataKey="جديد"
+                  stackId="1"
+                  stroke="hsl(142,76%,36%)"
+                  fill="hsl(142,76%,36%,0.3)"
+                  fillOpacity={0.3}
+                  strokeWidth={2}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="عائد"
+                  stackId="1"
+                  stroke="hsl(183,98%,22%)"
+                  fill="hsl(183,98%,22%)"
+                  fillOpacity={0.2}
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+
+        {/* Hourly distribution */}
         <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm" data-testid="hourly-chart">
           <h3 className="font-semibold text-sm mb-4">التوزيع بالساعة</h3>
           {hourlyLoading ? (
@@ -110,6 +157,7 @@ export default function AnalyticsPage() {
           )}
         </div>
 
+        {/* Type distribution pie */}
         <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm" data-testid="type-distribution-chart">
           <h3 className="font-semibold text-sm mb-4">توزيع أنواع المكالمات</h3>
           <ResponsiveContainer width="100%" height={200}>
@@ -133,6 +181,7 @@ export default function AnalyticsPage() {
           </ResponsiveContainer>
         </div>
 
+        {/* Devices chart */}
         {devicesData.length > 0 && (
           <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2" data-testid="devices-chart">
             <h3 className="font-semibold text-sm mb-4">توزيع المكالمات بالجهاز</h3>

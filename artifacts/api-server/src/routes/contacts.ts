@@ -6,6 +6,9 @@ import {
   UpsertContactBody,
   UpsertContactResponse,
   GetContactHistoryParams,
+  UpdateCallbackStatusBody,
+  UpdateCallbackStatusResponse,
+  UpdateCallbackStatusParams,
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
@@ -89,6 +92,46 @@ router.get("/contacts/:phone", async (req, res): Promise<void> => {
     .all(params.data.phone);
 
   res.json(GetContactHistoryResponse.parse({ contact, calls }));
+});
+
+router.patch("/contacts/:phone/callback", async (req, res): Promise<void> => {
+  const rawPhone = Array.isArray(req.params.phone)
+    ? req.params.phone[0]
+    : req.params.phone;
+
+  const pathParams = UpdateCallbackStatusParams.safeParse({ phone: rawPhone });
+  if (!pathParams.success) {
+    res.status(400).json({ error: pathParams.error.message });
+    return;
+  }
+
+  const body = UpdateCallbackStatusBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: body.error.message });
+    return;
+  }
+
+  const db = getDb();
+  const contact = db
+    .prepare("SELECT id FROM contacts WHERE phone = ?")
+    .get(pathParams.data.phone);
+
+  if (!contact) {
+    res.status(404).json({ error: "Contact not found" });
+    return;
+  }
+
+  const callbackDoneVal = body.data.callback_done ? 1 : 0;
+  db.prepare(
+    "UPDATE contacts SET callback_done = ? WHERE phone = ?",
+  ).run(callbackDoneVal, pathParams.data.phone);
+
+  res.json(
+    UpdateCallbackStatusResponse.parse({
+      success: true,
+      callback_done: callbackDoneVal,
+    }),
+  );
 });
 
 export default router;

@@ -125,15 +125,18 @@ router.get("/calls/missed", async (_req, res): Promise<void> => {
 
   const peakHour = peakRow?.hour ?? 0;
 
-  // Frequent missed callers
+  // Frequent missed callers (joined with contacts to get callback_done status)
   const frequentMissed = db
     .prepare(
-      `SELECT phone,
-              MAX(caller_name) as name,
+      `SELECT c.phone,
+              COALESCE(ct.name, MAX(c.caller_name)) as name,
               COUNT(*) as count,
-              MAX(timestamp) as lastAttempt
-       FROM calls WHERE type = 'MISSED'
-       GROUP BY phone
+              MAX(c.timestamp) as lastAttempt,
+              COALESCE(ct.callback_done, 0) as callbackDone
+       FROM calls c
+       LEFT JOIN contacts ct ON ct.phone = c.phone
+       WHERE c.type = 'MISSED'
+       GROUP BY c.phone
        ORDER BY count DESC
        LIMIT 20`,
     )
@@ -142,6 +145,7 @@ router.get("/calls/missed", async (_req, res): Promise<void> => {
     name: string | null;
     count: number;
     lastAttempt: string;
+    callbackDone: number;
   }>;
 
   // Hourly distribution of missed calls

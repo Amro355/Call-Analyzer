@@ -29,10 +29,17 @@ lib/db/                      — Drizzle ORM schema (not used in prod yet — AP
 ## Key Features
 
 1. **Web dashboard** (6 pages): لوحة التحكم, المكالمات, المكالمات الفائتة, جهات الاتصال, التحليلات, الأجهزة
-2. **Mobile app** (4 tabs): الرئيسية (stats), المكالمات (list), الفائتة (missed), المزامنة (sync)
+2. **Mobile app** (4 tabs): الرئيسية (dashboard), المكالمات (calls), الفائتة (missed), الإعداد (setup/settings)
+   - Server URL configurable via AsyncStorage; device name auto-detected with expo-device
+   - Auto-sync toggle (stored in AsyncStorage); manual sync button; connected devices list
+   - "Clear all settings" danger zone
 3. **Call sync API**: `/api/sync` — devices POST calls in batches; first-call detection built-in
+   - Fixed: contact stats only incremented when call is newly inserted (no double-counting on re-sync)
 4. **Google Sheets export**: `/api/export/sheets` — exports all calls; needs OAuth setup (see below)
-5. **Analytics**: hourly/daily trend, call type distribution, missed caller analysis
+   - Uses `sheets_v4.Sheets` type properly (no `any` casts); googleapis v4 `requestBody` API
+5. **Analytics**: hourly/daily trend, call type distribution, new vs returning callers, missed caller analysis
+6. **Callback tracking**: missed callers have a "تم الرد" (called back) toggle; stored in contacts.callback_done
+   - `PATCH /api/contacts/:phone/callback` — toggles callback_done for a contact
 
 ## Database
 

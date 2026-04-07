@@ -1,19 +1,8 @@
 import { logger } from "./logger";
 import { getDb } from "./database";
+import type { sheets_v4 } from "googleapis";
 
-// Google Sheets integration - populated after OAuth via proposeIntegration
-// The getUncachableGoogleSheetsClient function is injected at runtime
-// once the integration is connected.
-
-type SheetsClient = {
-  spreadsheets: {
-    create: (params: object) => Promise<{ data: { spreadsheetId: string; spreadsheetUrl: string } }>;
-    values: {
-      append: (params: object) => Promise<unknown>;
-      update: (params: object) => Promise<unknown>;
-    };
-  };
-};
+type SheetsClient = sheets_v4.Sheets;
 
 type SheetRow = {
   phone: string;
@@ -59,7 +48,7 @@ async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
   if (spreadsheetId) return spreadsheetId;
 
   const response = await client.spreadsheets.create({
-    resource: {
+    requestBody: {
       properties: { title: "Callyzer — سجل المكالمات" },
       sheets: [
         {
@@ -88,7 +77,7 @@ async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
     },
   });
 
-  spreadsheetId = response.data.spreadsheetId;
+  spreadsheetId = response.data.spreadsheetId!;
   logger.info({ spreadsheetId }, "Created Google Sheets spreadsheet");
   return spreadsheetId;
 }
@@ -103,7 +92,7 @@ export async function appendCallsToSheet(calls: SheetRow[]): Promise<void> {
     spreadsheetId: sheetId,
     range: "المكالمات!A:G",
     valueInputOption: "RAW",
-    resource: {
+    requestBody: {
       values: calls.map(rowValues),
     },
   });
@@ -149,7 +138,7 @@ export async function exportAllCallsToSheet(): Promise<{
     spreadsheetId: sheetId,
     range: `المكالمات!A1:G${values.length}`,
     valueInputOption: "RAW",
-    resource: { values },
+    requestBody: { values },
   });
 
   return {
