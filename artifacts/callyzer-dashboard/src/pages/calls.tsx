@@ -1,7 +1,7 @@
 import { Layout } from "@/components/Layout";
 import { useGetCalls, useGetDevices, getGetCallsQueryKey } from "@workspace/api-client-react";
 import { useState } from "react";
-import { Search, Download, ChevronRight, ChevronLeft } from "lucide-react";
+import { Search, Download, ChevronRight, ChevronLeft, UserPlus, PhoneIncoming } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 
@@ -58,9 +58,43 @@ export default function CallsPage() {
     window.open(`/api/export/csv?${q.toString()}`, "_blank");
   };
 
+  const isNewIncomingActive = typeFilter === "INCOMING" && firstOnly;
+
+  function activateNewIncoming() {
+    if (isNewIncomingActive) {
+      setTypeFilter("");
+      setFirstOnly(false);
+    } else {
+      setTypeFilter("INCOMING");
+      setFirstOnly(true);
+    }
+    setPage(1);
+  }
+
   return (
     <Layout title="جميع المكالمات">
       <div className="space-y-4">
+        <div className="flex flex-wrap gap-2 mb-1">
+          <button
+            data-testid="quick-filter-new-incoming"
+            onClick={activateNewIncoming}
+            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold border transition-all ${
+              isNewIncomingActive
+                ? "bg-primary text-primary-foreground border-primary shadow-md"
+                : "bg-card border-card-border text-foreground hover:border-primary/60 hover:bg-primary/5"
+            }`}
+          >
+            <PhoneIncoming size={14} />
+            واردة جديدة
+            <UserPlus size={13} className="opacity-80" />
+            {isNewIncomingActive && data && (
+              <span className="bg-primary-foreground/20 text-primary-foreground rounded-full text-[11px] px-1.5 py-0.5 font-bold">
+                {data.total}
+              </span>
+            )}
+          </button>
+        </div>
+
         <div className="flex flex-wrap gap-3 bg-card border border-card-border rounded-xl p-4 shadow-sm">
           <div className="relative flex-1 min-w-48">
             <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />

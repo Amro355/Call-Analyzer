@@ -435,6 +435,9 @@ importers:
       expo-call-log:
         specifier: npm:react-native-call-log@3.0.0
         version: react-native-call-log@3.0.0(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      expo-contacts:
+        specifier: ^14.1.4
+        version: 14.2.6(expo@54.0.33)(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       expo-device:
         specifier: ^55.0.12
         version: 55.0.12(expo@54.0.33)
@@ -3600,6 +3603,13 @@ packages:
     resolution: {integrity: sha512-FnZn12E1dRYKDHlAdIyNFhBurKTS3F9CrfrBDJI5m3D7U17KBHMQ6JEfYlSj7LG7t+Ulr+IKaj58L1k5gBwTcQ==}
     peerDependencies:
       expo: '*'
+      react-native: '*'
+
+  expo-contacts@14.2.6:
+    resolution: {integrity: sha512-E5P/XGvGJ2itI4kM8EX8XsWmGrBu/vapny0KSYLRYcH++idmEJMOGEjUYE08sUpd7Bdw6B6aBewoDfRgBebWMA==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
       react-native: '*'
 
   expo-device@55.0.12:
@@ -9571,6 +9581,12 @@ snapshots:
       react-native: 0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(react@19.1.0)
     transitivePeerDependencies:
       - supports-color
+
+  expo-contacts@14.2.6(expo@54.0.33)(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(react@19.1.0))(react@19.1.0):
+    dependencies:
+      expo: 54.0.33(@babel/core@7.29.0)(@expo/metro-runtime@6.1.2)(expo-router@6.0.23)(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      react: 19.1.0
+      react-native: 0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(react@19.1.0)
 
   expo-device@55.0.12(expo@54.0.33):
     dependencies:

@@ -41,6 +41,18 @@ export const SyncCallsResponse = zod.object({
   skipped: zod.number(),
 });
 
+export const SyncContactsBody = zod.object({
+  contacts: zod.array(zod.object({
+    phone: zod.string(),
+    name: zod.string(),
+  })),
+});
+
+export const SyncContactsResponse = zod.object({
+  imported: zod.number(),
+  total: zod.number(),
+});
+
 /**
  * @summary Get dashboard stats
  */

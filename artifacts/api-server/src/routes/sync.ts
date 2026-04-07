@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { getDb } from "../lib/database";
-import { SyncCallsBody, SyncCallsResponse } from "@workspace/api-zod";
+import { SyncCallsBody, SyncCallsResponse, SyncContactsBody, SyncContactsResponse } from "@workspace/api-zod";
 import { appendCallsToSheet } from "../lib/sheets";
 
 const router: IRouter = Router();
@@ -122,6 +122,38 @@ router.post("/sync", async (req, res): Promise<void> => {
   res.json(
     SyncCallsResponse.parse({ synced, firstCallers, skipped }),
   );
+});
+
+router.post("/sync/contacts", async (req, res): Promise<void> => {
+  const parsed = SyncContactsBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const { contacts } = parsed.data;
+  const db = getDb();
+
+  const upsert = db.prepare(`
+    INSERT INTO contacts (phone, name, call_count, first_seen, last_seen)
+    VALUES (?, ?, 0, datetime('now'), datetime('now'))
+    ON CONFLICT(phone) DO UPDATE SET
+      name = CASE WHEN contacts.name IS NULL OR contacts.name = '' THEN excluded.name ELSE contacts.name END
+  `);
+
+  const tx = db.transaction(() => {
+    let imported = 0;
+    for (const c of contacts) {
+      const normalizedPhone = c.phone.replace(/\s+/g, "");
+      if (!normalizedPhone) continue;
+      const result = upsert.run(normalizedPhone, c.name.trim());
+      if (result.changes > 0) imported++;
+    }
+    return imported;
+  });
+
+  const imported = tx();
+  res.json(SyncContactsResponse.parse({ imported, total: contacts.length }));
 });
 
 export default router;

@@ -18,6 +18,7 @@ import * as Haptics from "expo-haptics";
 
 import { useColors } from "@/hooks/useColors";
 import { syncCallLog, LAST_SYNC_TS_KEY } from "../../lib/callSync";
+import { syncDeviceContacts } from "../../lib/contactSync";
 import {
   registerBackgroundSync,
   unregisterBackgroundSync,
@@ -45,6 +46,8 @@ export default function SettingsScreen() {
   const [syncMsg, setSyncMsg] = useState("");
   const [lastManualSync, setLastManualSync] = useState<string | null>(null);
   const [lastBgSync, setLastBgSync] = useState<string | null>(null);
+  const [contactsSyncing, setContactsSyncing] = useState(false);
+  const [contactsSyncMsg, setContactsSyncMsg] = useState("");
 
   useEffect(() => {
     async function loadState() {
@@ -113,6 +116,27 @@ export default function SettingsScreen() {
       setSyncMsg(`فشل: ${String(e)}`);
     } finally {
       setManualSyncing(false);
+    }
+  }
+
+  async function runContactsSync() {
+    setContactsSyncing(true);
+    setContactsSyncMsg("");
+    try {
+      const result = await syncDeviceContacts();
+      if (result.error) {
+        setContactsSyncMsg(`تنبيه: ${result.error}`);
+      } else {
+        setContactsSyncMsg(`تمت المزامنة: ${result.imported} جهة اتصال من أصل ${result.total}`);
+        if (Platform.OS !== "web") {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+      }
+    } catch (e: unknown) {
+      setContactsSyncMsg(`فشل: ${String(e)}`);
+    } finally {
+      setContactsSyncing(false);
+      setTimeout(() => setContactsSyncMsg(""), 5000);
     }
   }
 
@@ -250,6 +274,45 @@ export default function SettingsScreen() {
           )}
           <Text style={s.syncBtnText}>
             {manualSyncing ? "جارٍ المزامنة..." : "مزامنة الآن"}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={s.section}>مزامنة جهات الاتصال</Text>
+      <View style={s.card}>
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, marginBottom: 12 }}>
+          <View style={{
+            width: 36, height: 36, borderRadius: 10,
+            backgroundColor: colors.primary + "15",
+            alignItems: "center", justifyContent: "center",
+          }}>
+            <Feather name="users" size={17} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.rowLabel}>مزامنة دفتر العناوين</Text>
+            <Text style={s.rowSub}>
+              يرفع أسماء جهات اتصالك إلى الخادم حتى تظهر المكالمات القادمة بأسماء معروفة
+            </Text>
+          </View>
+        </View>
+        {contactsSyncMsg !== "" && (
+          <View style={[s.msgBox, { marginBottom: 10 }]}>
+            <Text style={s.msgText}>{contactsSyncMsg}</Text>
+          </View>
+        )}
+        <TouchableOpacity
+          style={[s.syncBtn, contactsSyncing && { opacity: 0.7 }]}
+          onPress={runContactsSync}
+          disabled={contactsSyncing}
+          testID="contacts-sync-btn"
+        >
+          {contactsSyncing ? (
+            <ActivityIndicator color={colors.primaryForeground} size="small" />
+          ) : (
+            <Feather name="book" size={18} color={colors.primaryForeground} />
+          )}
+          <Text style={s.syncBtnText}>
+            {contactsSyncing ? "جارٍ مزامنة جهات الاتصال..." : "مزامنة جهات الاتصال"}
           </Text>
         </TouchableOpacity>
       </View>
