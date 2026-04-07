@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Callyzer — لوحة تحكم المكالمات"
+version = "1.0.0"
+id = "artifacts/callyzer-dashboard"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18493
+
+[services.development]
+run = "pnpm --filter @workspace/callyzer-dashboard run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/callyzer-dashboard", "run", "build" ]
+publicDir = "artifacts/callyzer-dashboard/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18493"
+BASE_PATH = "/"

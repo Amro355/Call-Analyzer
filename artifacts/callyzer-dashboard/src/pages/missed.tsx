@@ -1,0 +1,146 @@
+import { Layout } from "@/components/Layout";
+import { useGetMissedCalls } from "@workspace/api-client-react";
+import { PhoneMissed, Clock, Percent, TrendingDown } from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+import { formatDistanceToNow } from "date-fns";
+import { ar } from "date-fns/locale";
+
+export default function MissedPage() {
+  const { data, isLoading } = useGetMissedCalls();
+
+  const hourlyData = Array.from({ length: 24 }, (_, h) => {
+    const found = data?.hourlyMissed?.find((x) => x.hour === h);
+    return { hour: `${h}:00`, count: found?.count ?? 0 };
+  });
+
+  return (
+    <Layout title="المكالمات الفائتة">
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard
+            testId="missed-today"
+            title="فائتة اليوم"
+            value={isLoading ? "…" : String(data?.stats?.today ?? 0)}
+            icon={<PhoneMissed size={18} />}
+            color="text-red-500"
+          />
+          <StatCard
+            testId="missed-week"
+            title="فائتة هذا الأسبوع"
+            value={isLoading ? "…" : String(data?.stats?.week ?? 0)}
+            icon={<TrendingDown size={18} />}
+            color="text-orange-500"
+          />
+          <StatCard
+            testId="missed-rate"
+            title="معدل الفوات"
+            value={isLoading ? "…" : `${data?.stats?.missRate ?? 0}%`}
+            icon={<Percent size={18} />}
+            color="text-purple-500"
+          />
+          <StatCard
+            testId="missed-peak"
+            title="ساعة الذروة"
+            value={isLoading ? "…" : `${data?.stats?.peakHour ?? 0}:00`}
+            icon={<Clock size={18} />}
+            color="text-blue-500"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 bg-card border border-card-border rounded-xl p-5 shadow-sm">
+            <h3 className="font-semibold text-sm mb-4">توزيع المكالمات الفائتة بالساعة</h3>
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={hourlyData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis
+                  dataKey="hour"
+                  tick={{ fontSize: 10 }}
+                  stroke="hsl(var(--muted-foreground))"
+                  interval={2}
+                />
+                <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
+                <Tooltip
+                  contentStyle={{
+                    background: "hsl(var(--card))",
+                    border: "1px solid hsl(var(--border))",
+                    borderRadius: 8,
+                    fontSize: 12,
+                  }}
+                />
+                <Bar dataKey="count" fill="hsl(0,84%,60%)" radius={[4, 4, 0, 0]} name="مكالمات فائتة" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm">
+            <h3 className="font-semibold text-sm mb-4">أكثر المتصلين الفائتين</h3>
+            <div className="space-y-3 overflow-y-auto max-h-72">
+              {isLoading
+                ? Array.from({ length: 5 }).map((_, i) => (
+                    <div key={i} className="flex items-center justify-between">
+                      <div className="h-4 bg-muted rounded animate-pulse w-32" />
+                      <div className="h-4 bg-muted rounded animate-pulse w-8" />
+                    </div>
+                  ))
+                : data?.frequentMissed?.slice(0, 10).map((caller, idx) => (
+                    <div
+                      key={caller.phone}
+                      data-testid={`missed-caller-${idx}`}
+                      className="flex items-center justify-between py-1.5 border-b border-border/60 last:border-0"
+                    >
+                      <div>
+                        <p className="text-sm font-medium">{caller.name ?? "غير معروف"}</p>
+                        <p className="text-xs text-muted-foreground font-mono">{caller.phone}</p>
+                        <p className="text-xs text-muted-foreground">
+                          آخر محاولة:{" "}
+                          {formatDistanceToNow(new Date(caller.lastAttempt), {
+                            addSuffix: true,
+                            locale: ar,
+                          })}
+                        </p>
+                      </div>
+                      <span className="text-sm font-bold text-red-500 bg-red-50 dark:bg-red-900/30 px-2.5 py-1 rounded-lg">
+                        {caller.count}
+                      </span>
+                    </div>
+                  ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </Layout>
+  );
+}
+
+function StatCard({
+  title,
+  value,
+  icon,
+  color,
+  testId,
+}: {
+  title: string;
+  value: string;
+  icon: React.ReactNode;
+  color: string;
+  testId: string;
+}) {
+  return (
+    <div data-testid={testId} className="bg-card border border-card-border rounded-xl p-5 shadow-sm">
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-xs font-medium text-muted-foreground">{title}</span>
+        <span className={color}>{icon}</span>
+      </div>
+      <div className="text-2xl font-bold text-foreground">{value}</div>
+    </div>
+  );
+}

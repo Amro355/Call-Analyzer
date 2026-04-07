@@ -1,0 +1,27 @@
+kind = "mobile"
+previewPath = "/callyzer-mobile/"
+title = "Callyzer — تطبيق المكالمات"
+version = "1.0.0"
+id = "artifacts/callyzer-mobile"
+router = "expo-domain"
+
+[[integratedSkills]]
+name = "expo"
+version = "1.0.0"
+
+[[services]]
+ensurePreviewReachable = "/status"
+name = "expo"
+paths = [ "/callyzer-mobile/" ]
+localPort = 25959
+
+[services.development]
+run = "pnpm --filter @workspace/callyzer-mobile run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/callyzer-mobile", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/callyzer-mobile", "run", "serve" ]
+
+[services.env]
+PORT = "25959"
+BASE_PATH = "/callyzer-mobile/"

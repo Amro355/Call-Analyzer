@@ -3,13 +3,25 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Callyzer API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: sync
+    description: Call log sync
+  - name: calls
+    description: Call management
+  - name: contacts
+    description: Contact management
+  - name: analytics
+    description: Analytics
+  - name: devices
+    description: Device management
+  - name: export
+    description: Data export
 paths:
   /healthz:
     get:
@@ -24,6 +36,234 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /sync:
+    post:
+      operationId: syncCalls
+      tags: [sync]
+      summary: Sync call logs from device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncRequest"
+      responses:
+        "200":
+          description: Sync result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncResponse"
+
+  /dashboard:
+    get:
+      operationId: getDashboard
+      tags: [calls]
+      summary: Get dashboard stats
+      responses:
+        "200":
+          description: Dashboard stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardStats"
+
+  /calls:
+    get:
+      operationId: getCalls
+      tags: [calls]
+      summary: List all calls with filters
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [INCOMING, OUTGOING, MISSED, REJECTED]
+        - name: device_id
+          in: query
+          schema:
+            type: string
+        - name: date_from
+          in: query
+          schema:
+            type: string
+        - name: date_to
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: first_only
+          in: query
+          schema:
+            type: boolean
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+      responses:
+        "200":
+          description: Paginated calls list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallsListResponse"
+
+  /calls/missed:
+    get:
+      operationId: getMissedCalls
+      tags: [calls]
+      summary: Missed calls analysis
+      responses:
+        "200":
+          description: Missed calls analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MissedCallsResponse"
+
+  /contacts:
+    get:
+      operationId: getContacts
+      tags: [contacts]
+      summary: List all contacts
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Contacts list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Contact"
+    post:
+      operationId: upsertContact
+      tags: [contacts]
+      summary: Add or update a contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertContactRequest"
+      responses:
+        "200":
+          description: Updated contact
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+
+  /contacts/{phone}:
+    get:
+      operationId: getContactHistory
+      tags: [contacts]
+      summary: Get contact call history
+      parameters:
+        - name: phone
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Contact with call history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactHistory"
+        "404":
+          description: Contact not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /analytics/hourly:
+    get:
+      operationId: getHourlyAnalytics
+      tags: [analytics]
+      summary: Calls by hour of day
+      responses:
+        "200":
+          description: Hourly call distribution
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HourlyData"
+
+  /analytics/daily:
+    get:
+      operationId: getDailyAnalytics
+      tags: [analytics]
+      summary: Daily call counts (last 30 days)
+      responses:
+        "200":
+          description: Daily call data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DailyData"
+
+  /devices:
+    get:
+      operationId: getDevices
+      tags: [devices]
+      summary: List all registered devices
+      responses:
+        "200":
+          description: Devices list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Device"
+
+  /export/csv:
+    get:
+      operationId: exportCsv
+      tags: [export]
+      summary: Export call log as CSV
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv:
+              schema:
+                type: string
+
+  /export/sheets:
+    post:
+      operationId: exportToSheets
+      tags: [export]
+      summary: Export call log to Google Sheets
+      responses:
+        "200":
+          description: Export result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetsExportResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +274,388 @@ components:
       required:
         - status
 
+    SyncCallItem:
+      type: object
+      properties:
+        call_id:
+          type: string
+        phone:
+          type: string
+        caller_name:
+          type: ["string", "null"]
+        type:
+          type: string
+          enum: [INCOMING, OUTGOING, MISSED, REJECTED]
+        duration:
+          type: integer
+        timestamp:
+          type: string
+      required:
+        - call_id
+        - phone
+        - type
+        - duration
+        - timestamp
+
+    SyncRequest:
+      type: object
+      properties:
+        device_id:
+          type: string
+        device_name:
+          type: ["string", "null"]
+        owner_name:
+          type: ["string", "null"]
+        phone_number:
+          type: ["string", "null"]
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncCallItem"
+      required:
+        - device_id
+        - calls
+
+    SyncResponse:
+      type: object
+      properties:
+        synced:
+          type: integer
+        firstCallers:
+          type: integer
+        skipped:
+          type: integer
+      required:
+        - synced
+        - firstCallers
+        - skipped
+
+    Call:
+      type: object
+      properties:
+        id:
+          type: integer
+        call_id:
+          type: string
+        device_id:
+          type: ["string", "null"]
+        phone:
+          type: string
+        caller_name:
+          type: ["string", "null"]
+        type:
+          type: string
+          enum: [INCOMING, OUTGOING, MISSED, REJECTED]
+        duration:
+          type: integer
+        timestamp:
+          type: string
+        is_first_call:
+          type: integer
+        synced_at:
+          type: string
+      required:
+        - id
+        - call_id
+        - phone
+        - type
+        - duration
+        - timestamp
+        - is_first_call
+        - synced_at
+
+    Device:
+      type: object
+      properties:
+        id:
+          type: integer
+        device_id:
+          type: string
+        device_name:
+          type: ["string", "null"]
+        phone_number:
+          type: ["string", "null"]
+        owner_name:
+          type: ["string", "null"]
+        last_sync:
+          type: ["string", "null"]
+        call_count:
+          type: integer
+        created_at:
+          type: string
+      required:
+        - id
+        - device_id
+        - call_count
+        - created_at
+
+    Contact:
+      type: object
+      properties:
+        id:
+          type: integer
+        phone:
+          type: string
+        name:
+          type: ["string", "null"]
+        call_count:
+          type: integer
+        first_seen:
+          type: ["string", "null"]
+        last_seen:
+          type: ["string", "null"]
+        tags:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+      required:
+        - id
+        - phone
+        - call_count
+
+    ContactHistory:
+      type: object
+      properties:
+        contact:
+          $ref: "#/components/schemas/Contact"
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/Call"
+      required:
+        - contact
+        - calls
+
+    UpsertContactRequest:
+      type: object
+      properties:
+        phone:
+          type: string
+        name:
+          type: ["string", "null"]
+        tags:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+      required:
+        - phone
+
+    NewCallerSummary:
+      type: object
+      properties:
+        phone:
+          type: string
+        name:
+          type: ["string", "null"]
+      required:
+        - phone
+
+    CallTypeDistribution:
+      type: object
+      properties:
+        incoming:
+          type: integer
+        outgoing:
+          type: integer
+        missed:
+          type: integer
+        rejected:
+          type: integer
+      required:
+        - incoming
+        - outgoing
+        - missed
+        - rejected
+
+    DailyTrendItem:
+      type: object
+      properties:
+        date:
+          type: string
+        incoming:
+          type: integer
+        missed:
+          type: integer
+        outgoing:
+          type: integer
+        rejected:
+          type: integer
+      required:
+        - date
+        - incoming
+        - missed
+        - outgoing
+        - rejected
+
+    DashboardStats:
+      type: object
+      properties:
+        totalCallsToday:
+          type: integer
+        totalCallsYesterday:
+          type: integer
+        missedCallsToday:
+          type: integer
+        missedCallsTotal:
+          type: integer
+        newCallersToday:
+          type: integer
+        avgDuration:
+          type: number
+        newCallersList:
+          type: array
+          items:
+            $ref: "#/components/schemas/NewCallerSummary"
+        recentCalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/Call"
+        callTypeDistribution:
+          $ref: "#/components/schemas/CallTypeDistribution"
+        dailyTrend:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyTrendItem"
+      required:
+        - totalCallsToday
+        - totalCallsYesterday
+        - missedCallsToday
+        - missedCallsTotal
+        - newCallersToday
+        - avgDuration
+        - newCallersList
+        - recentCalls
+        - callTypeDistribution
+        - dailyTrend
+
+    CallsListResponse:
+      type: object
+      properties:
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/Call"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required:
+        - calls
+        - total
+        - page
+        - limit
+
+    FrequentMissedCaller:
+      type: object
+      properties:
+        phone:
+          type: string
+        name:
+          type: ["string", "null"]
+        count:
+          type: integer
+        lastAttempt:
+          type: string
+      required:
+        - phone
+        - count
+        - lastAttempt
+
+    MissedStats:
+      type: object
+      properties:
+        today:
+          type: integer
+        week:
+          type: integer
+        missRate:
+          type: number
+        peakHour:
+          type: integer
+      required:
+        - today
+        - week
+        - missRate
+        - peakHour
+
+    HourlyMissed:
+      type: object
+      properties:
+        hour:
+          type: integer
+        count:
+          type: integer
+      required:
+        - hour
+        - count
+
+    MissedCallsResponse:
+      type: object
+      properties:
+        stats:
+          $ref: "#/components/schemas/MissedStats"
+        frequentMissed:
+          type: array
+          items:
+            $ref: "#/components/schemas/FrequentMissedCaller"
+        hourlyMissed:
+          type: array
+          items:
+            $ref: "#/components/schemas/HourlyMissed"
+      required:
+        - stats
+        - frequentMissed
+        - hourlyMissed
+
+    HourlyData:
+      type: object
+      properties:
+        hour:
+          type: integer
+        count:
+          type: integer
+      required:
+        - hour
+        - count
+
+    DailyData:
+      type: object
+      properties:
+        date:
+          type: string
+        incoming:
+          type: integer
+        outgoing:
+          type: integer
+        missed:
+          type: integer
+        rejected:
+          type: integer
+      required:
+        - date
+        - incoming
+        - outgoing
+        - missed
+        - rejected
+
+    SheetsExportResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        spreadsheetUrl:
+          type: ["string", "null"]
+        message:
+          type: ["string", "null"]
+      required:
+        - success
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error

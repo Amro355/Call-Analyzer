@@ -1,0 +1,94 @@
+import { Router, type IRouter } from "express";
+import { getDb } from "../lib/database";
+import {
+  GetContactsResponse,
+  GetContactHistoryResponse,
+  UpsertContactBody,
+  UpsertContactResponse,
+  GetContactHistoryParams,
+} from "@workspace/api-zod";
+
+const router: IRouter = Router();
+
+router.get("/contacts", async (req, res): Promise<void> => {
+  const db = getDb();
+  const search = typeof req.query.search === "string" ? req.query.search : null;
+
+  let contacts;
+  if (search) {
+    contacts = db
+      .prepare(
+        "SELECT * FROM contacts WHERE phone LIKE ? OR name LIKE ? ORDER BY call_count DESC",
+      )
+      .all(`%${search}%`, `%${search}%`);
+  } else {
+    contacts = db
+      .prepare("SELECT * FROM contacts ORDER BY call_count DESC")
+      .all();
+  }
+
+  res.json(GetContactsResponse.parse(contacts));
+});
+
+router.post("/contacts", async (req, res): Promise<void> => {
+  const parsed = UpsertContactBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const { phone, name, tags, notes } = parsed.data;
+  const db = getDb();
+
+  const existing = db
+    .prepare("SELECT * FROM contacts WHERE phone = ?")
+    .get(phone) as { id: number } | undefined;
+
+  if (existing) {
+    db.prepare(
+      "UPDATE contacts SET name = ?, tags = ?, notes = ? WHERE phone = ?",
+    ).run(name ?? null, tags ?? null, notes ?? null, phone);
+  } else {
+    db.prepare(
+      "INSERT INTO contacts (phone, name, tags, notes, call_count) VALUES (?, ?, ?, ?, 0)",
+    ).run(phone, name ?? null, tags ?? null, notes ?? null);
+  }
+
+  const contact = db
+    .prepare("SELECT * FROM contacts WHERE phone = ?")
+    .get(phone);
+
+  res.json(UpsertContactResponse.parse(contact));
+});
+
+router.get("/contacts/:phone", async (req, res): Promise<void> => {
+  const rawPhone = Array.isArray(req.params.phone)
+    ? req.params.phone[0]
+    : req.params.phone;
+
+  const params = GetContactHistoryParams.safeParse({ phone: rawPhone });
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const db = getDb();
+  const contact = db
+    .prepare("SELECT * FROM contacts WHERE phone = ?")
+    .get(params.data.phone);
+
+  if (!contact) {
+    res.status(404).json({ error: "Contact not found" });
+    return;
+  }
+
+  const calls = db
+    .prepare(
+      "SELECT * FROM calls WHERE phone = ? ORDER BY timestamp DESC LIMIT 100",
+    )
+    .all(params.data.phone);
+
+  res.json(GetContactHistoryResponse.parse({ contact, calls }));
+});
+
+export default router;

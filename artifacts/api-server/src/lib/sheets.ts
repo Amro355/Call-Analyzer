@@ -1,0 +1,160 @@
+import { logger } from "./logger";
+import { getDb } from "./database";
+
+// Google Sheets integration - populated after OAuth via proposeIntegration
+// The getUncachableGoogleSheetsClient function is injected at runtime
+// once the integration is connected.
+
+type SheetsClient = {
+  spreadsheets: {
+    create: (params: object) => Promise<{ data: { spreadsheetId: string; spreadsheetUrl: string } }>;
+    values: {
+      append: (params: object) => Promise<unknown>;
+      update: (params: object) => Promise<unknown>;
+    };
+  };
+};
+
+type SheetRow = {
+  phone: string;
+  caller_name: string | null;
+  type: string;
+  duration: number;
+  timestamp: string;
+  device_id: string;
+  is_first_call: number;
+};
+
+let getClient: (() => Promise<SheetsClient>) | null = null;
+let spreadsheetId: string | null = null;
+
+export function registerSheetsClient(fn: () => Promise<SheetsClient>): void {
+  getClient = fn;
+  logger.info("Google Sheets client registered");
+}
+
+export function setSpreadsheetId(id: string): void {
+  spreadsheetId = id;
+}
+
+function rowValues(call: SheetRow): string[] {
+  const typeMap: Record<string, string> = {
+    INCOMING: "واردة",
+    OUTGOING: "صادرة",
+    MISSED: "فائتة",
+    REJECTED: "مرفوضة",
+  };
+  return [
+    call.timestamp,
+    call.phone,
+    call.caller_name ?? "",
+    typeMap[call.type] ?? call.type,
+    String(call.duration),
+    call.device_id,
+    call.is_first_call ? "نعم" : "لا",
+  ];
+}
+
+async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
+  if (spreadsheetId) return spreadsheetId;
+
+  const response = await client.spreadsheets.create({
+    resource: {
+      properties: { title: "Callyzer — سجل المكالمات" },
+      sheets: [
+        {
+          properties: { title: "المكالمات" },
+          data: [
+            {
+              startRow: 0,
+              startColumn: 0,
+              rowData: [
+                {
+                  values: [
+                    "الوقت",
+                    "الرقم",
+                    "الاسم",
+                    "النوع",
+                    "المدة (ثانية)",
+                    "الجهاز",
+                    "متصل جديد",
+                  ].map((v) => ({ userEnteredValue: { stringValue: v } })),
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  spreadsheetId = response.data.spreadsheetId;
+  logger.info({ spreadsheetId }, "Created Google Sheets spreadsheet");
+  return spreadsheetId;
+}
+
+export async function appendCallsToSheet(calls: SheetRow[]): Promise<void> {
+  if (!getClient) return;
+
+  const client = await getClient();
+  const sheetId = await ensureSpreadsheet(client);
+
+  await client.spreadsheets.values.append({
+    spreadsheetId: sheetId,
+    range: "المكالمات!A:G",
+    valueInputOption: "RAW",
+    resource: {
+      values: calls.map(rowValues),
+    },
+  });
+}
+
+export async function exportAllCallsToSheet(): Promise<{
+  success: boolean;
+  spreadsheetUrl: string | null;
+  message: string | null;
+}> {
+  if (!getClient) {
+    return {
+      success: false,
+      spreadsheetUrl: null,
+      message:
+        "Google Sheets غير متصل. يرجى ربط حسابك من إعدادات التطبيق.",
+    };
+  }
+
+  const db = getDb();
+  const calls = db
+    .prepare(
+      "SELECT * FROM calls ORDER BY timestamp DESC",
+    )
+    .all() as SheetRow[];
+
+  const client = await getClient();
+  const sheetId = await ensureSpreadsheet(client);
+
+  const headers = [
+    "الوقت",
+    "الرقم",
+    "الاسم",
+    "النوع",
+    "المدة (ثانية)",
+    "الجهاز",
+    "متصل جديد",
+  ];
+
+  const values = [headers, ...calls.map(rowValues)];
+
+  await client.spreadsheets.values.update({
+    spreadsheetId: sheetId,
+    range: `المكالمات!A1:G${values.length}`,
+    valueInputOption: "RAW",
+    resource: { values },
+  });
+
+  return {
+    success: true,
+    spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${sheetId}`,
+    message: `تم تصدير ${calls.length} مكالمة بنجاح`,
+  };
+}
