@@ -194,7 +194,7 @@ export default function DashboardPage() {
                 className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
               >
                 <Sheet size={13} />
-                {exportToSheets.isPending ? "جارٍ التصدير..." : "تصدير Sheets"}
+                {exportToSheets.isPending ? "جارٍ التصدير..." : "تصدير إلى Google Sheets"}
               </button>
             </div>
             <div style={{ height: 200 }}>
