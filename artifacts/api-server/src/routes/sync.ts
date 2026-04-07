@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { getDb } from "../lib/database";
 import { SyncCallsBody, SyncCallsResponse, SyncContactsBody, SyncContactsResponse } from "@workspace/api-zod";
-import { appendCallsToSheet } from "../lib/sheets";
+import { appendCallsToSheet, appendLeadsToSheet } from "../lib/sheets";
 
 const router: IRouter = Router();
 
@@ -112,10 +112,20 @@ router.post("/sync", async (req, res): Promise<void> => {
 
   tx();
 
-  // Async push to Google Sheets (non-blocking, best effort)
+  // Async push to Google Sheets — all new calls (non-blocking, best effort)
   if (newCallObjects.length > 0) {
     appendCallsToSheet(newCallObjects).catch((err) => {
       req.log.warn({ err }, "Failed to append calls to Google Sheets");
+    });
+  }
+
+  // Push first-time INCOMING callers to "عملاء محتملون" sheet immediately
+  const newLeads = newCallObjects.filter(
+    (c) => c.type === "INCOMING" && c.is_first_call === 1,
+  );
+  if (newLeads.length > 0) {
+    appendLeadsToSheet(newLeads).catch((err) => {
+      req.log.warn({ err }, "Failed to append leads to Google Sheets");
     });
   }
 

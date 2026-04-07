@@ -16,6 +16,13 @@ type SheetRow = {
   is_first_call: number;
 };
 
+type LeadRow = {
+  phone: string;
+  caller_name: string | null;
+  timestamp: string;
+  device_id: string;
+};
+
 let getClient: (() => Promise<SheetsClient>) | null = null;
 let spreadsheetId: string | null = null;
 
@@ -47,6 +54,12 @@ function rowValues(call: SheetRow): string[] {
   ];
 }
 
+function makeHeaderRow(headers: string[]) {
+  return {
+    values: headers.map((v) => ({ userEnteredValue: { stringValue: v } })),
+  };
+}
+
 async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
   if (!spreadsheetId) {
     spreadsheetId = getSetting(SPREADSHEET_ID_KEY);
@@ -59,25 +72,17 @@ async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
       sheets: [
         {
           properties: { title: "المكالمات" },
-          data: [
-            {
-              startRow: 0,
-              startColumn: 0,
-              rowData: [
-                {
-                  values: [
-                    "الوقت",
-                    "الرقم",
-                    "الاسم",
-                    "النوع",
-                    "المدة (ثانية)",
-                    "الجهاز",
-                    "متصل جديد",
-                  ].map((v) => ({ userEnteredValue: { stringValue: v } })),
-                },
-              ],
-            },
-          ],
+          data: [{
+            startRow: 0, startColumn: 0,
+            rowData: [makeHeaderRow(["الوقت", "الرقم", "الاسم", "النوع", "المدة (ثانية)", "الجهاز", "متصل جديد"])],
+          }],
+        },
+        {
+          properties: { title: "عملاء محتملون" },
+          data: [{
+            startRow: 0, startColumn: 0,
+            rowData: [makeHeaderRow(["وقت الاتصال", "رقم الهاتف", "الاسم", "الجهاز", "الحالة"])],
+          }],
         },
       ],
     },
@@ -103,6 +108,52 @@ export async function appendCallsToSheet(calls: SheetRow[]): Promise<void> {
       values: calls.map(rowValues),
     },
   });
+}
+
+async function ensureLeadsSheet(client: SheetsClient, sheetId: string): Promise<void> {
+  const meta = await client.spreadsheets.get({ spreadsheetId: sheetId });
+  const exists = meta.data.sheets?.some((s) => s.properties?.title === "عملاء محتملون");
+  if (!exists) {
+    await client.spreadsheets.batchUpdate({
+      spreadsheetId: sheetId,
+      requestBody: {
+        requests: [
+          { addSheet: { properties: { title: "عملاء محتملون" } } },
+        ],
+      },
+    });
+    await client.spreadsheets.values.update({
+      spreadsheetId: sheetId,
+      range: "عملاء محتملون!A1",
+      valueInputOption: "RAW",
+      requestBody: { values: [["وقت الاتصال", "رقم الهاتف", "الاسم", "الجهاز", "الحالة"]] },
+    });
+  }
+}
+
+export async function appendLeadsToSheet(leads: LeadRow[]): Promise<void> {
+  if (!getClient || leads.length === 0) return;
+
+  const client = await getClient();
+  const sheetId = await ensureSpreadsheet(client);
+  await ensureLeadsSheet(client, sheetId);
+
+  await client.spreadsheets.values.append({
+    spreadsheetId: sheetId,
+    range: "عملاء محتملون!A:E",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: leads.map((l) => [
+        l.timestamp,
+        l.phone,
+        l.caller_name ?? "",
+        l.device_id,
+        "جديد",
+      ]),
+    },
+  });
+
+  logger.info({ count: leads.length }, "Appended leads to Sheets");
 }
 
 export async function exportAllCallsToSheet(): Promise<{
