@@ -163,9 +163,13 @@ export async function exportAllCallsToSheet(): Promise<{
   const values = [headers, ...calls.map(rowValues)];
 
   try {
+    await client.spreadsheets.values.clear({
+      spreadsheetId: sheetId,
+      range: "المكالمات!A:G",
+    });
     await client.spreadsheets.values.update({
       spreadsheetId: sheetId,
-      range: `المكالمات!A1:G${values.length}`,
+      range: "المكالمات!A1",
       valueInputOption: "RAW",
       requestBody: { values },
     });
