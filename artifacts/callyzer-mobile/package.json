@@ -58,8 +58,8 @@
   "dependencies": {
     "axios": "^1.14.0",
     "expo-background-fetch": "^55.0.12",
+    "expo-call-log": "npm:react-native-call-log@3.0.0",
     "expo-device": "^55.0.12",
-    "expo-task-manager": "^55.0.12",
-    "react-native-call-log": "^3.0.0"
+    "expo-task-manager": "^55.0.12"
   }
 }

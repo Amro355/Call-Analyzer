@@ -119,8 +119,29 @@ export async function exportAllCallsToSheet(): Promise<{
     )
     .all() as SheetRow[];
 
-  const client = await getClient();
-  const sheetId = await ensureSpreadsheet(client);
+  let client: SheetsClient;
+  try {
+    client = await getClient();
+  } catch (err) {
+    logger.error({ err }, "Failed to acquire Google Sheets client");
+    return {
+      success: false,
+      spreadsheetUrl: null,
+      message: "فشل الاتصال بـ Google Sheets. تحقق من إعدادات OAuth.",
+    };
+  }
+
+  let sheetId: string;
+  try {
+    sheetId = await ensureSpreadsheet(client);
+  } catch (err) {
+    logger.error({ err }, "Failed to ensure spreadsheet");
+    return {
+      success: false,
+      spreadsheetUrl: null,
+      message: "فشل الوصول إلى جدول البيانات. تحقق من صلاحيات الحساب.",
+    };
+  }
 
   const headers = [
     "الوقت",
@@ -134,12 +155,21 @@ export async function exportAllCallsToSheet(): Promise<{
 
   const values = [headers, ...calls.map(rowValues)];
 
-  await client.spreadsheets.values.update({
-    spreadsheetId: sheetId,
-    range: `المكالمات!A1:G${values.length}`,
-    valueInputOption: "RAW",
-    requestBody: { values },
-  });
+  try {
+    await client.spreadsheets.values.update({
+      spreadsheetId: sheetId,
+      range: `المكالمات!A1:G${values.length}`,
+      valueInputOption: "RAW",
+      requestBody: { values },
+    });
+  } catch (err) {
+    logger.error({ err }, "Failed to write rows to spreadsheet");
+    return {
+      success: false,
+      spreadsheetUrl: null,
+      message: "فشلت عملية الكتابة إلى جدول البيانات. حاول مجدداً.",
+    };
+  }
 
   return {
     success: true,

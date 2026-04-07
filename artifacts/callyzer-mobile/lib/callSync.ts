@@ -77,9 +77,9 @@ export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult>
       ? parseInt(lastSyncTs)
       : Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-  let rawCalls: import("react-native-call-log").CallLog[] = [];
+  let rawCalls: import("expo-call-log").CallLog[] = [];
   try {
-    const CallLog = (await import("react-native-call-log")).default;
+    const CallLog = (await import("expo-call-log")).default;
     rawCalls = await CallLog.load(200, { minTimestamp: sinceMs });
   } catch {
     return {
