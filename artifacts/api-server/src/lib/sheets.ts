@@ -19,6 +19,7 @@ type SheetRow = {
 type LeadRow = {
   phone: string;
   caller_name: string | null;
+  type: string;
   timestamp: string;
   device_id: string;
 };
@@ -81,7 +82,7 @@ async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
           properties: { title: "عملاء محتملون" },
           data: [{
             startRow: 0, startColumn: 0,
-            rowData: [makeHeaderRow(["وقت الاتصال", "رقم الهاتف", "الاسم", "الجهاز", "الحالة"])],
+            rowData: [makeHeaderRow(["وقت الاتصال", "رقم الهاتف", "الاسم", "نوع المكالمة", "الجهاز", "الحالة"])],
           }],
         },
       ],
@@ -126,7 +127,7 @@ async function ensureLeadsSheet(client: SheetsClient, sheetId: string): Promise<
       spreadsheetId: sheetId,
       range: "عملاء محتملون!A1",
       valueInputOption: "RAW",
-      requestBody: { values: [["وقت الاتصال", "رقم الهاتف", "الاسم", "الجهاز", "الحالة"]] },
+      requestBody: { values: [["وقت الاتصال", "رقم الهاتف", "الاسم", "نوع المكالمة", "الجهاز", "الحالة"]] },
     });
   }
 }
@@ -140,16 +141,25 @@ export async function appendLeadsToSheet(leads: LeadRow[]): Promise<void> {
 
   await client.spreadsheets.values.append({
     spreadsheetId: sheetId,
-    range: "عملاء محتملون!A:E",
+    range: "عملاء محتملون!A:F",
     valueInputOption: "RAW",
     requestBody: {
-      values: leads.map((l) => [
-        l.timestamp,
-        l.phone,
-        l.caller_name ?? "",
-        l.device_id,
-        "جديد",
-      ]),
+      values: leads.map((l) => {
+        const typeMap: Record<string, string> = {
+          INCOMING: "واردة",
+          OUTGOING: "صادرة",
+          MISSED: "فائتة",
+          REJECTED: "مرفوضة",
+        };
+        return [
+          l.timestamp,
+          l.phone,
+          l.caller_name ?? "",
+          typeMap[l.type] ?? l.type,
+          l.device_id,
+          "جديد",
+        ];
+      }),
     },
   });
 

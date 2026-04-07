@@ -119,10 +119,8 @@ router.post("/sync", async (req, res): Promise<void> => {
     });
   }
 
-  // Push first-time INCOMING callers to "عملاء محتملون" sheet immediately
-  const newLeads = newCallObjects.filter(
-    (c) => c.type === "INCOMING" && c.is_first_call === 1,
-  );
+  // Push any first-time caller (any type) to "عملاء محتملون" sheet immediately
+  const newLeads = newCallObjects.filter((c) => c.is_first_call === 1);
   if (newLeads.length > 0) {
     appendLeadsToSheet(newLeads).catch((err) => {
       req.log.warn({ err }, "Failed to append leads to Google Sheets");
