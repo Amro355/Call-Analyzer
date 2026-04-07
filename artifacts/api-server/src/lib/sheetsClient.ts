@@ -9,13 +9,21 @@ let connectionSettings: {
   };
 } | null = null;
 
+function extractToken(settings: typeof connectionSettings): string | undefined {
+  return (
+    settings?.settings?.access_token ||
+    settings?.settings?.oauth?.credentials?.access_token
+  );
+}
+
 async function getAccessToken(): Promise<string> {
   if (
     connectionSettings &&
     connectionSettings.settings.expires_at &&
     new Date(connectionSettings.settings.expires_at).getTime() > Date.now()
   ) {
-    return connectionSettings.settings.access_token!;
+    const cachedToken = extractToken(connectionSettings);
+    if (cachedToken) return cachedToken;
   }
 
   const hostname = process.env["REPLIT_CONNECTORS_HOSTNAME"];
@@ -44,9 +52,7 @@ async function getAccessToken(): Promise<string> {
   const data = (await res.json()) as { items?: typeof connectionSettings[] };
   connectionSettings = data.items?.[0] ?? null;
 
-  const accessToken =
-    connectionSettings?.settings?.access_token ||
-    connectionSettings?.settings?.oauth?.credentials?.access_token;
+  const accessToken = extractToken(connectionSettings);
 
   if (!connectionSettings || !accessToken) {
     throw new Error("Google Sheet not connected");

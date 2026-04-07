@@ -1,6 +1,7 @@
 import { useGetDashboard, useGetCalls, getGetCallsQueryKey } from "@workspace/api-client-react";
 import { Feather } from "@expo/vector-icons";
-import React from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -14,6 +15,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 
 import { useColors } from "@/hooks/useColors";
+import { LAST_SYNC_TS_KEY } from "../../lib/callSync";
+import { getLastBackgroundSyncTime } from "../../lib/backgroundSync";
 
 function formatDuration(seconds: number): string {
   const total = Math.floor(seconds);
@@ -42,6 +45,23 @@ export default function HomeScreen() {
   const { data: incomingData } = useGetCalls(incomingParams, {
     query: { queryKey: getGetCallsQueryKey(incomingParams) },
   });
+
+  const [lastSyncDisplay, setLastSyncDisplay] = useState<string | null>(null);
+  useEffect(() => {
+    async function loadSyncTime() {
+      const [manual, bg] = await Promise.all([
+        AsyncStorage.getItem(LAST_SYNC_TS_KEY),
+        getLastBackgroundSyncTime(),
+      ]);
+      const manualMs = manual ? parseInt(manual) : 0;
+      const bgMs = bg ? new Date(bg).getTime() : 0;
+      const latest = Math.max(manualMs, bgMs);
+      if (latest > 0) {
+        setLastSyncDisplay(new Date(latest).toLocaleTimeString("ar"));
+      }
+    }
+    loadSyncTime();
+  }, []);
 
   const incomingCount = data?.callTypeDistribution?.incoming ?? 0;
   const totalToday = data?.totalCallsToday ?? 0;
@@ -181,6 +201,27 @@ export default function HomeScreen() {
           colors={colors}
         />
       </View>
+
+      {/* ─── حالة المزامنة ───────────────────────────── */}
+      {lastSyncDisplay !== null && (
+        <View style={{
+          marginHorizontal: 16, marginBottom: 12,
+          flexDirection: "row", alignItems: "center", gap: 6,
+        }}
+          testID="sync-status-bar"
+        >
+          <View style={{
+            flexDirection: "row", alignItems: "center", gap: 5,
+            backgroundColor: colors.primary + "12",
+            borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5,
+          }}>
+            <Feather name="refresh-cw" size={11} color={colors.primary} />
+            <Text style={{ fontSize: 11, color: colors.primary, fontWeight: "600" }}>
+              آخر مزامنة: {lastSyncDisplay}
+            </Text>
+          </View>
+        </View>
+      )}
 
       {/* ─── آخر الواردة ─────────────────────────────── */}
       <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
