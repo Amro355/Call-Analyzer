@@ -1,0 +1,441 @@
+# Replit Prompt: Callyzer Clone — Mobile App + Web Dashboard
+
+## PROJECT OVERVIEW
+
+Build a **complete Callyzer-like system** with two parts:
+1. **Android Mobile App** (React Native + Expo) — reads real phone call logs and syncs to backend
+2. **Web Dashboard** (Node.js + Express + HTML) — central dashboard to view all calls, analytics, missed calls, and detect first-time callers
+
+Both parts connect to the same backend API hosted on Replit.
+
+***
+
+## PROJECT STRUCTURE
+
+```
+/
+├── backend/
+│   ├── server.js           ← Express API server
+│   ├── database.js         ← SQLite schema + seed data
+│   └── package.json
+├── dashboard/
+│   └── index.html          ← Web dashboard (full SPA)
+└── mobile/
+    ├── App.js              ← React Native Expo app
+    ├── app.json
+    └── package.json
+```
+
+**Run command (.replit):**
+```
+run = "cd backend && node server.js"
+```
+
+The web dashboard is served statically from `backend/server.js` via `express.static('../dashboard')`.
+
+***
+
+## PART 1 — BACKEND (backend/server.js)
+
+### Database (SQLite via better-sqlite3 — file: backend/calls.db)
+
+```sql
+CREATE TABLE IF NOT EXISTS devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_id TEXT UNIQUE NOT NULL,
+  device_name TEXT,
+  phone_number TEXT,
+  owner_name TEXT,
+  last_sync TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phone TEXT UNIQUE NOT NULL,
+  name TEXT,
+  call_count INTEGER DEFAULT 0,
+  first_seen TEXT,
+  last_seen TEXT,
+  tags TEXT,
+  notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS calls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  call_id TEXT UNIQUE NOT NULL,
+  device_id TEXT,
+  phone TEXT NOT NULL,
+  caller_name TEXT,
+  type TEXT CHECK(type IN ('INCOMING','OUTGOING','MISSED','REJECTED')),
+  duration INTEGER DEFAULT 0,
+  timestamp TEXT NOT NULL,
+  is_first_call INTEGER DEFAULT 0,
+  synced_at TEXT DEFAULT (datetime('now'))
+);
+```
+
+### API Endpoints
+
+```
+POST /api/sync              ← Mobile app sends batch of call logs here
+GET  /api/dashboard         ← Stats for web dashboard
+GET  /api/calls             ← All calls with filters (type, date, device, search)
+GET  /api/calls/missed      ← Missed calls analysis + frequent missed callers
+GET  /api/contacts          ← All contacts
+POST /api/contacts          ← Add/update contact
+GET  /api/analytics/hourly  ← Calls by hour of day
+GET  /api/analytics/daily   ← Calls by day (last 30 days)
+GET  /api/devices           ← All registered devices
+GET  /api/export/csv        ← Export call log as CSV
+```
+
+### POST /api/sync — Core Endpoint
+
+Mobile app sends this body:
+```json
+{
+  "device_id": "android-device-uuid",
+  "device_name": "Samsung Galaxy S23",
+  "owner_name": "Ahmed",
+  "calls": [
+    {
+      "call_id": "unique-id",
+      "phone": "+966501234567",
+      "caller_name": "محمد العتيبي",
+      "type": "MISSED",
+      "duration": 0,
+      "timestamp": "2026-04-07T14:30:00Z"
+    }
+  ]
+}
+```
+
+**First-time caller detection logic:**
+```javascript
+for (const call of calls) {
+  const existing = db.prepare('SELECT id FROM contacts WHERE phone = ?').get(call.phone);
+  const is_first_call = existing ? 0 : 1;
+  
+  if (is_first_call) {
+    db.prepare(`INSERT INTO contacts (phone, name, call_count, first_seen, last_seen)
+                VALUES (?, ?, 1, ?, ?)`).run(call.phone, call.caller_name, call.timestamp, call.timestamp);
+  } else {
+    db.prepare(`UPDATE contacts SET call_count = call_count + 1, last_seen = ?
+                WHERE phone = ?`).run(call.timestamp, call.phone);
+  }
+  
+  db.prepare(`INSERT OR IGNORE INTO calls (call_id, device_id, phone, caller_name, type, duration, timestamp, is_first_call)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    call.call_id, device_id, call.phone, call.caller_name,
+    call.type, call.duration, call.timestamp, is_first_call
+  );
+}
+```
+
+Auto-seed 60+ demo calls on first run (last 30 days, varied types, 20 unique numbers).
+
+***
+
+## PART 2 — WEB DASHBOARD (dashboard/index.html)
+
+Single-page app with sidebar navigation. Language: Arabic (RTL direction).
+
+### Design System (RTL + Arabic)
+
+```css
+:root {
+  --font-body: 'Cairo', 'Segoe UI', sans-serif;
+  /* Load Cairo from Google Fonts — best Arabic font */
+}
+html { direction: rtl; }
+```
+
+**Google Font:** `https://fonts.googleapis.com/css2?family=Cairo:wght@300..700&display=swap`
+
+### Layout (RTL sidebar)
+
+```
+┌──────────────────────────────────────────────────────┐
+│  MAIN CONTENT AREA          │  SIDEBAR (260px)        │
+│  ──────────────────         │  ─────────────────      │
+│  [شريط علوي: بحث + مزامنة] │  [شعار] متابع المكالمات│
+│                             │                         │
+│  [محتوى الصفحة]             │  📊 لوحة التحكم         │
+│                             │  📞 جميع المكالمات      │
+│                             │  ❌ المكالمات الفائتة   │
+│                             │  👤 جهات الاتصال        │
+│                             │  📈 التحليلات            │
+│                             │  📱 الأجهزة             │
+└──────────────────────────────────────────────────────┘
+```
+
+### Color Tokens
+
+```css
+:root {
+  --color-bg: #f7f6f2;
+  --color-surface: #f9f8f5;
+  --color-border: #d4d1ca;
+  --color-text: #28251d;
+  --color-text-muted: #7a7974;
+  --color-primary: #01696f;
+  --color-primary-hover: #0c4e54;
+  --color-success: #437a22;
+  --color-error: #a13544;
+  --color-warning: #964219;
+  --color-new-caller: #cedcd8;
+  --shadow-md: 0 4px 12px oklch(0.2 0.01 80 / 0.08);
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --space-4: 1rem; --space-6: 1.5rem; --space-8: 2rem;
+}
+[data-theme="dark"] {
+  --color-bg: #171614; --color-surface: #1c1b19;
+  --color-border: #393836; --color-text: #cdccca;
+  --color-text-muted: #797876; --color-primary: #4f98a3;
+}
+```
+
+### Page 1: لوحة التحكم (Dashboard)
+
+**KPI Cards (4 cards, 2 rows on mobile):**
+- 📞 إجمالي المكالمات اليوم — مع مقارنة بالأمس
+- ❌ المكالمات الفائتة — عدد + نسبة مئوية (لون أحمر)
+- 🆕 متصلون جدد اليوم — اول مرة يتصلون (لون فيروزي)
+- ⏱️ متوسط مدة المكالمة — دقائق:ثواني
+
+**تنبيه المتصلين الجدد:** بانر مميز بلون فيروزي:
+> "⭐ 3 متصلين جدد اليوم لم يتصلوا من قبل — عرض →"
+
+**مخطط 1 (60% عرض):** خط بياني — المكالمات خلال آخر 7 أيام (مجاب/فائت)
+
+**مخطط 2 (40% عرض):** دائري — توزيع أنواع المكالمات
+
+**جدول آخر 10 مكالمات:**
+| الوقت | الرقم | الاسم | النوع | المدة | جهاز | 🆕 |
+|-------|-------|-------|-------|-------|------|-----|
+شارة 🆕 باللون الفيروزي = أول مرة يتصل هذا الرقم
+شارات ملونة: مجاب=أخضر، فائت=أحمر، صادر=أزرق، مرفوض=رمادي
+
+### Page 2: جميع المكالمات
+
+فلاتر في الأعلى:
+- نوع المكالمة (الكل/مجاب/فائت/صادر/مرفوض)
+- الجهاز
+- التاريخ (من - إلى)
+- بحث بالرقم أو الاسم
+- تبديل "أول مرة فقط" 
+
+جدول كامل مع pagination (25 صف) + زر تصدير CSV
+
+### Page 3: المكالمات الفائتة (أهم صفحة)
+
+**إحصائيات سريعة:**
+- الفائتة اليوم | هذا الأسبوع | نسبة الفوات | أكثر ساعة فوات
+
+**"أكثر الأرقام فواتاً"** — جدول مرتب:
+```
+الترتيب | الرقم        | الاسم     | عدد الفوات | آخر محاولة | الإجراء
+1       | +966-5XX     | غير معروف | 5 مرات     | قبل ساعتين | [اتصال] [إضافة جهة]
+2       | +966-5XX     | أحمد      | 3 مرات     | أمس        | [اتصال] [السجل]
+```
+
+**"أوقات الذروة للمكالمات الفائتة"** — مخطط أعمدة بالساعات
+
+**حالة المعاودة:** لكل مكالمة فائتة، تمييز الحالة:
+- ⏳ انتظار معاودة | ✅ تمت المعاودة | ❌ لا يرد | 🚫 إسبام
+
+### Page 4: جهات الاتصال
+
+جدول قابل للبحث:
+- الرقم | الاسم | إجمالي المكالمات | تاريخ أول اتصال | آخر اتصال | ملاحظات
+- نقر على صف → يفتح لوحة جانبية بتاريخ كل مكالماته
+
+### Page 5: التحليلات
+
+5 مخططات Chart.js:
+1. خط بياني — المكالمات خلال 30 يوم
+2. أعمدة — المكالمات حسب ساعة اليوم (0-23)
+3. دائري — INCOMING / OUTGOING / MISSED / REJECTED
+4. أعمدة — متصلون جدد مقابل عائدون (أسبوعياً)
+5. أعمدة أفقية — المكالمات حسب الجهاز
+
+### Page 6: الأجهزة
+
+جدول الأجهزة المسجلة:
+- اسم الجهاز | المالك | آخر مزامنة | عدد المكالمات | حالة
+
+***
+
+## PART 3 — MOBILE APP (mobile/App.js)
+
+React Native app using **Expo** (works without Android Studio, runs via Expo Go).
+
+### package.json dependencies
+
+```json
+{
+  "dependencies": {
+    "expo": "~51.0.0",
+    "react-native": "0.74.0",
+    "expo-call-log": "latest",
+    "expo-contacts": "latest",
+    "expo-device": "latest",
+    "axios": "^1.6.0",
+    "@react-navigation/native": "^6.0.0",
+    "@react-navigation/bottom-tabs": "^6.0.0",
+    "react-native-paper": "^5.0.0"
+  }
+}
+```
+
+### App Features
+
+**Screen 1: إعداد الاتصال (Setup)**
+- حقل إدخال رابط السيرفر: `https://[replit-url].replit.app`
+- حقل اسم الجهاز
+- حقل اسم المستخدم
+- زر "حفظ وبدء المزامنة"
+
+**Screen 2: لوحة التحكم (Dashboard)**
+- آخر وقت مزامنة
+- عدد المكالمات المزامنة
+- زر "مزامنة الآن" (يدوية)
+- قائمة آخر 10 مكالمات بألوان حسب النوع
+- شارة 🆕 على المكالمات من أرقام جديدة (يرجع من API)
+
+**Screen 3: المكالمات (Calls)**
+- قائمة كاملة مع فلتر بالنوع
+- بحث بالرقم
+
+**Screen 4: الإعدادات (Settings)**
+- تغيير رابط السيرفر
+- المزامنة التلقائية كل (5/15/30/60 دقيقة)
+- مسح البيانات المحلية
+
+### Core Sync Logic (App.js)
+
+```javascript
+import * as CallLog from 'expo-call-log';
+import * as Device from 'expo-device';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Request permission to read call logs
+const { granted } = await CallLog.requestPermissionAsync();
+if (!granted) {
+  Alert.alert('مطلوب إذن', 'يحتاج التطبيق صلاحية قراءة سجل المكالمات');
+  return;
+}
+
+// Read last 500 calls from the phone
+const callLogs = await CallLog.getCallLogsAsync({
+  maxResults: 500,
+  minTimestamp: lastSyncTime // Only new calls since last sync
+});
+
+// Map to our API format
+const calls = callLogs.map(log => ({
+  call_id: `${Device.osBuildId}-${log.timestamp}-${log.phoneNumber}`,
+  phone: log.phoneNumber,
+  caller_name: log.name || null,
+  type: log.callType, // INCOMING, OUTGOING, MISSED, REJECTED
+  duration: parseInt(log.duration) || 0,
+  timestamp: new Date(parseInt(log.timestamp)).toISOString()
+}));
+
+// Send to backend
+const response = await axios.post(`${serverUrl}/api/sync`, {
+  device_id: await getDeviceId(),
+  device_name: Device.deviceName,
+  owner_name: savedOwnerName,
+  calls: calls
+});
+
+// Save last sync time
+await AsyncStorage.setItem('lastSync', new Date().toISOString());
+```
+
+### Background Sync
+
+Use `expo-task-manager` + `expo-background-fetch` for automatic sync:
+```javascript
+import * as BackgroundFetch from 'expo-background-fetch';
+import * as TaskManager from 'expo-task-manager';
+
+const SYNC_TASK = 'SYNC_CALLS';
+TaskManager.defineTask(SYNC_TASK, async () => {
+  await syncCallLogs(); // The function above
+  return BackgroundFetch.BackgroundFetchResult.NewData;
+});
+
+BackgroundFetch.registerTaskAsync(SYNC_TASK, {
+  minimumInterval: 15 * 60, // 15 minutes
+  stopOnTerminate: false,
+  startOnBoot: true,
+});
+```
+
+### Permissions in app.json
+
+```json
+{
+  "expo": {
+    "name": "متابع المكالمات",
+    "slug": "call-tracker",
+    "android": {
+      "permissions": [
+        "READ_CALL_LOG",
+        "READ_CONTACTS",
+        "FOREGROUND_SERVICE"
+      ]
+    }
+  }
+}
+```
+
+***
+
+## IMPORTANT NOTES
+
+1. **The backend serves BOTH the web dashboard AND the API:**
+   ```javascript
+   app.use(express.static('../dashboard')); // serves index.html
+   app.use('/api', apiRouter);              // API routes
+   ```
+
+2. **CORS must be enabled** so the mobile app can call the Replit backend:
+   ```javascript
+   const cors = require('cors');
+   app.use(cors()); // allow all origins
+   ```
+
+3. **The mobile app uses Expo Go** — user installs Expo Go on their Android phone, scans QR code, no APK needed for testing.
+
+4. **To build final APK:** `expo build:android` or use EAS Build.
+
+5. **Database file** should be at `backend/calls.db` — persists between Replit restarts if stored in the workspace.
+
+6. **Seed demo data** only if `calls` table is empty — so real data isn't overwritten.
+
+7. **Arabic UI** — all web dashboard text in Arabic, RTL layout using `direction: rtl; text-align: right;`.
+
+8. **Chart.js CDN:** `https://cdn.jsdelivr.net/npm/chart.js`
+
+9. **Lucide icons CDN:** `https://unpkg.com/lucide@latest/dist/umd/lucide.js`
+
+10. **Google Fonts Cairo (Arabic):** `https://fonts.googleapis.com/css2?family=Cairo:wght@300..700&display=swap`
+
+***
+
+## START HERE
+
+Build in this order:
+1. `backend/database.js` — Schema + seed data
+2. `backend/server.js` — Express server + all API routes  
+3. `dashboard/index.html` — Full Arabic web dashboard SPA
+4. `mobile/App.js` — React Native Expo mobile app
+5. `mobile/app.json` — Expo config with Android permissions
+
+Make sure the demo data is seeded on first run with 60+ calls across 20 unique phone numbers, 30-day spread, mixed types (INCOMING/OUTGOING/MISSED/REJECTED), so both the web dashboard and mobile app look populated immediately.
