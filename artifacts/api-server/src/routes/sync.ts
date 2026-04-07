@@ -29,7 +29,7 @@ router.post("/sync", async (req, res): Promise<void> => {
 
   const insertContact = db.prepare(`
     INSERT OR IGNORE INTO contacts (phone, name, call_count, first_seen, last_seen)
-    VALUES (?, ?, 0, ?, ?)
+    VALUES (?, ?, 1, ?, ?)
   `);
 
   const updateContactName = db.prepare(`

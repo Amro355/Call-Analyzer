@@ -11,21 +11,26 @@ import {
   Sheet,
 } from "lucide-react";
 import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  ArcElement,
+  Filler,
+  Title,
   Tooltip,
   Legend,
-  PieChart,
-  Pie,
-  Cell,
-  ResponsiveContainer,
-} from "recharts";
+} from "chart.js";
+import { Line, Doughnut } from "react-chartjs-2";
 import { useToast } from "@/hooks/use-toast";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
+
+ChartJS.register(
+  CategoryScale, LinearScale, PointElement, LineElement,
+  ArcElement, Filler, Title, Tooltip, Legend,
+);
 
 const CALL_TYPES: Record<string, { label: string; color: string }> = {
   INCOMING: { label: "واردة", color: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300" },
@@ -34,7 +39,9 @@ const CALL_TYPES: Record<string, { label: string; color: string }> = {
   REJECTED: { label: "مرفوضة", color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400" },
 };
 
-const PIE_COLORS = ["hsl(183,98%,22%)", "hsl(217,91%,60%)", "hsl(142,76%,36%)", "hsl(0,84%,60%)"];
+const PRIMARY = "hsl(183,98%,22%)";
+const RED = "hsl(0,84%,60%)";
+const PIE_COLORS = [PRIMARY, "hsl(217,91%,60%)", "hsl(142,76%,36%)", RED];
 
 function formatDuration(seconds: number): string {
   const total = Math.floor(seconds);
@@ -73,21 +80,53 @@ export default function DashboardPage() {
 
   const stats = data;
 
-  const pieData = stats
-    ? [
-        { name: "واردة", value: stats.callTypeDistribution.incoming },
-        { name: "صادرة", value: stats.callTypeDistribution.outgoing },
-        { name: "فائتة", value: stats.callTypeDistribution.missed },
-        { name: "مرفوضة", value: stats.callTypeDistribution.rejected },
-      ]
-    : [];
+  const doughnutData = {
+    labels: ["واردة", "صادرة", "فائتة", "مرفوضة"],
+    datasets: [
+      {
+        data: [
+          stats?.callTypeDistribution.incoming ?? 0,
+          stats?.callTypeDistribution.outgoing ?? 0,
+          stats?.callTypeDistribution.missed ?? 0,
+          stats?.callTypeDistribution.rejected ?? 0,
+        ],
+        backgroundColor: PIE_COLORS,
+        borderWidth: 0,
+        hoverOffset: 6,
+      },
+    ],
+  };
 
-  const trendData =
-    stats?.dailyTrend?.map((d) => ({
-      date: d.date.slice(5),
-      واردة: d.incoming,
-      فائتة: d.missed,
-    })) ?? [];
+  const trendChartData = {
+    labels: stats?.dailyTrend?.map((d) => d.date.slice(5)) ?? [],
+    datasets: [
+      {
+        label: "واردة",
+        data: stats?.dailyTrend?.map((d) => d.incoming) ?? [],
+        borderColor: PRIMARY,
+        backgroundColor: PRIMARY + "22",
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.3,
+        fill: false,
+      },
+      {
+        label: "فائتة",
+        data: stats?.dailyTrend?.map((d) => d.missed) ?? [],
+        borderColor: RED,
+        backgroundColor: RED + "22",
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.3,
+        fill: false,
+      },
+    ],
+  };
+
+  const pieData = doughnutData.labels.map((name, i) => ({
+    name,
+    value: doughnutData.datasets[0].data[i],
+  }));
 
   const todayVsYesterday =
     stats
@@ -158,53 +197,41 @@ export default function DashboardPage() {
                 {exportToSheets.isPending ? "جارٍ التصدير..." : "تصدير Sheets"}
               </button>
             </div>
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={trendData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
-                <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
-                <Tooltip
-                  contentStyle={{
-                    background: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line type="monotone" dataKey="واردة" stroke="hsl(183,98%,22%)" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="فائتة" stroke="hsl(0,84%,60%)" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
+            <div style={{ height: 200 }}>
+              <Line
+                data={trendChartData}
+                options={{
+                  responsive: true,
+                  maintainAspectRatio: false,
+                  plugins: {
+                    legend: { position: "bottom", labels: { font: { size: 11 }, boxWidth: 12 } },
+                    tooltip: { mode: "index", intersect: false },
+                  },
+                  scales: {
+                    x: { ticks: { font: { size: 10 } }, grid: { color: "hsl(var(--border))" } },
+                    y: { ticks: { font: { size: 10 } }, grid: { color: "hsl(var(--border))" } },
+                  },
+                }}
+              />
+            </div>
           </div>
 
           <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm">
             <h3 className="font-semibold text-sm mb-4">توزيع أنواع المكالمات</h3>
-            <ResponsiveContainer width="100%" height={160}>
-              <PieChart>
-                <Pie
-                  data={pieData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={45}
-                  outerRadius={70}
-                  paddingAngle={3}
-                  dataKey="value"
-                >
-                  {pieData.map((_, i) => (
-                    <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{
-                    background: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+            <div style={{ height: 160 }}>
+              <Doughnut
+                data={doughnutData}
+                options={{
+                  responsive: true,
+                  maintainAspectRatio: false,
+                  cutout: "60%",
+                  plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: (ctx) => ` ${ctx.label}: ${ctx.parsed}` } },
+                  },
+                }}
+              />
+            </div>
             <div className="grid grid-cols-2 gap-1.5 mt-2">
               {pieData.map((entry, i) => (
                 <div key={entry.name} className="flex items-center gap-1.5 text-xs text-muted-foreground">

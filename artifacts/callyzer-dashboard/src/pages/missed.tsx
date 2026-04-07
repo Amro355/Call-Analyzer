@@ -12,17 +12,20 @@ import {
   Phone,
 } from "lucide-react";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  BarElement,
+  Title,
   Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+  Legend,
+} from "chart.js";
+import { Bar } from "react-chartjs-2";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 import { useQueryClient } from "@tanstack/react-query";
+
+ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 
 export default function MissedPage() {
   const { data, isLoading } = useGetMissedCalls();
@@ -33,6 +36,19 @@ export default function MissedPage() {
     const found = data?.hourlyMissed?.find((x) => x.hour === h);
     return { hour: `${h}:00`, count: found?.count ?? 0 };
   });
+
+  const hourlyBarData = {
+    labels: hourlyData.map((d) => d.hour),
+    datasets: [
+      {
+        label: "مكالمات فائتة",
+        data: hourlyData.map((d) => d.count),
+        backgroundColor: "hsla(0,84%,60%,0.8)",
+        borderRadius: 4,
+        borderSkipped: false,
+      },
+    ],
+  };
 
   function toggleCallback(phone: string, currentDone: number) {
     updateCallback.mutate(
@@ -82,27 +98,23 @@ export default function MissedPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 bg-card border border-card-border rounded-xl p-5 shadow-sm">
             <h3 className="font-semibold text-sm mb-4">توزيع المكالمات الفائتة بالساعة</h3>
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={hourlyData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis
-                  dataKey="hour"
-                  tick={{ fontSize: 10 }}
-                  stroke="hsl(var(--muted-foreground))"
-                  interval={2}
-                />
-                <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
-                <Tooltip
-                  contentStyle={{
-                    background: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                />
-                <Bar dataKey="count" fill="hsl(0,84%,60%)" radius={[4, 4, 0, 0]} name="مكالمات فائتة" />
-              </BarChart>
-            </ResponsiveContainer>
+            <div style={{ height: 220 }}>
+              <Bar
+                data={hourlyBarData}
+                options={{
+                  responsive: true,
+                  maintainAspectRatio: false,
+                  plugins: {
+                    legend: { display: false },
+                    tooltip: { mode: "index", intersect: false },
+                  },
+                  scales: {
+                    x: { ticks: { font: { size: 10 } }, grid: { color: "hsl(var(--border))" } },
+                    y: { ticks: { font: { size: 10 } }, grid: { color: "hsl(var(--border))" } },
+                  },
+                }}
+              />
+            </div>
           </div>
 
           <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm">
