@@ -36,8 +36,9 @@ router.get("/calls", async (req, res): Promise<void> => {
     args.push(date_from);
   }
   if (date_to) {
+    const normalizedTo = date_to.length === 10 ? `${date_to}T23:59:59.999Z` : date_to;
     conditions.push("timestamp <= ?");
-    args.push(date_to);
+    args.push(normalizedTo);
   }
   if (search) {
     conditions.push("(phone LIKE ? OR caller_name LIKE ?)");
