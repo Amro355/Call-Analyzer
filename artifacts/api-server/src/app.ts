@@ -3,6 +3,12 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { registerSheetsClient } from "./lib/sheets";
+import { getUncachableGoogleSheetClient } from "./lib/sheetsClient";
+
+// Wire up Google Sheets OAuth client (Replit connector: google-sheet)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+registerSheetsClient(getUncachableGoogleSheetClient as () => Promise<any>);
 
 const app: Express = express();
 
