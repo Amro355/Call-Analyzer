@@ -1,0 +1,350 @@
+import { Feather } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useGetDevices } from "@workspace/api-client-react";
+import React, { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Haptics from "expo-haptics";
+
+import { useColors } from "@/hooks/useColors";
+import { syncCallLog, LAST_SYNC_TS_KEY } from "../../lib/callSync";
+import {
+  registerBackgroundSync,
+  unregisterBackgroundSync,
+  isBackgroundSyncRegistered,
+  getLastBackgroundSyncTime,
+  BG_SYNC_INTERVAL_KEY,
+  BG_SYNC_ENABLED_KEY,
+} from "../../lib/backgroundSync";
+
+const INTERVALS = [
+  { label: "كل 15 دقيقة", value: 15 },
+  { label: "كل 30 دقيقة", value: 30 },
+  { label: "كل ساعة", value: 60 },
+  { label: "كل ساعتين", value: 120 },
+];
+
+export default function SettingsScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { data: devicesList, refetch: refetchDevices } = useGetDevices();
+
+  const [bgEnabled, setBgEnabled] = useState(false);
+  const [syncInterval, setSyncInterval] = useState(15);
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState("");
+  const [lastManualSync, setLastManualSync] = useState<string | null>(null);
+  const [lastBgSync, setLastBgSync] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function loadState() {
+      const [enabled, interval, lastSync, lastBg] = await Promise.all([
+        AsyncStorage.getItem(BG_SYNC_ENABLED_KEY),
+        AsyncStorage.getItem(BG_SYNC_INTERVAL_KEY),
+        AsyncStorage.getItem(LAST_SYNC_TS_KEY),
+        getLastBackgroundSyncTime(),
+      ]);
+      if (enabled === "true") setBgEnabled(true);
+      if (interval) setSyncInterval(parseInt(interval));
+      if (lastSync) setLastManualSync(new Date(parseInt(lastSync)).toLocaleTimeString("ar"));
+      if (lastBg) setLastBgSync(new Date(lastBg).toLocaleTimeString("ar"));
+      const registered = await isBackgroundSyncRegistered();
+      setBgEnabled(registered);
+    }
+    loadState();
+  }, []);
+
+  async function toggleBackgroundSync(value: boolean) {
+    try {
+      if (value) {
+        await registerBackgroundSync(syncInterval);
+        setBgEnabled(true);
+        showMsg("تم تفعيل المزامنة التلقائية");
+      } else {
+        await unregisterBackgroundSync();
+        setBgEnabled(false);
+        showMsg("تم إيقاف المزامنة التلقائية");
+      }
+    } catch (e: unknown) {
+      Alert.alert("خطأ", String(e));
+    }
+  }
+
+  async function changeInterval(minutes: number) {
+    setSyncInterval(minutes);
+    if (bgEnabled) {
+      await registerBackgroundSync(minutes);
+      showMsg(`تم تحديث الفترة إلى كل ${minutes} دقيقة`);
+    }
+  }
+
+  function showMsg(msg: string) {
+    setSyncMsg(msg);
+    setTimeout(() => setSyncMsg(""), 3000);
+  }
+
+  async function runManualSync() {
+    setManualSyncing(true);
+    setSyncMsg("");
+    try {
+      const result = await syncCallLog();
+      if (result.error) {
+        setSyncMsg(`تنبيه: ${result.error}`);
+      } else {
+        const msg = `تمت المزامنة: ${result.synced} مكالمة, ${result.firstCallers} متصل جديد`;
+        setSyncMsg(msg);
+        setLastManualSync(new Date().toLocaleTimeString("ar"));
+        if (Platform.OS !== "web") {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+        refetchDevices();
+      }
+    } catch (e: unknown) {
+      setSyncMsg(`فشل: ${String(e)}`);
+    } finally {
+      setManualSyncing(false);
+    }
+  }
+
+  async function clearData() {
+    Alert.alert(
+      "مسح جميع البيانات",
+      "سيتم مسح إعدادات المزامنة وتاريخ آخر مزامنة من هذا الجهاز. البيانات الموجودة على الخادم لن تُمسح.",
+      [
+        { text: "إلغاء", style: "cancel" },
+        {
+          text: "مسح",
+          style: "destructive",
+          onPress: async () => {
+            await Promise.all([
+              AsyncStorage.removeItem(LAST_SYNC_TS_KEY),
+              unregisterBackgroundSync(),
+            ]);
+            setBgEnabled(false);
+            setLastManualSync(null);
+            setLastBgSync(null);
+            showMsg("تم مسح بيانات المزامنة");
+          },
+        },
+      ],
+    );
+  }
+
+  const s = StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background },
+    content: {
+      padding: 16,
+      paddingTop: Platform.OS === "web" ? 67 + 16 : 16,
+      paddingBottom: insets.bottom + 100,
+    },
+    section: {
+      fontSize: 11,
+      fontWeight: "700" as const,
+      color: colors.mutedForeground,
+      textTransform: "uppercase",
+      letterSpacing: 0.8,
+      marginBottom: 8,
+      marginTop: 16,
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderRadius: colors.radius,
+      padding: 16,
+      marginBottom: 8,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    row: {
+      flexDirection: "row" as const,
+      justifyContent: "space-between" as const,
+      alignItems: "center" as const,
+    },
+    rowLabel: { fontSize: 14, fontWeight: "600" as const, color: colors.foreground },
+    rowSub: { fontSize: 12, color: colors.mutedForeground, marginTop: 2 },
+    intervalRow: {
+      flexDirection: "row" as const,
+      flexWrap: "wrap" as const,
+      gap: 8,
+      marginTop: 12,
+    },
+    intervalBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 8,
+      borderWidth: 1.5,
+    },
+    intervalBtnText: { fontSize: 12, fontWeight: "500" as const },
+    syncBtn: {
+      backgroundColor: colors.primary,
+      borderRadius: colors.radius,
+      paddingVertical: 13,
+      alignItems: "center" as const,
+      flexDirection: "row" as const,
+      justifyContent: "center" as const,
+      gap: 8,
+      marginBottom: 10,
+    },
+    syncBtnText: { fontSize: 15, fontWeight: "600" as const, color: colors.primaryForeground },
+    msgBox: {
+      backgroundColor: colors.accent,
+      borderRadius: colors.radius,
+      padding: 10,
+      marginBottom: 8,
+    },
+    msgText: { fontSize: 13, color: colors.accentForeground, textAlign: "center" as const },
+    deviceRow: {
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      paddingVertical: 10,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    deviceName: { fontSize: 14, fontWeight: "600" as const, color: colors.foreground },
+    deviceSub: { fontSize: 12, color: colors.mutedForeground, marginTop: 1 },
+    clearBtn: {
+      borderWidth: 1.5,
+      borderColor: "#ef4444",
+      borderRadius: colors.radius,
+      paddingVertical: 13,
+      alignItems: "center" as const,
+      flexDirection: "row" as const,
+      justifyContent: "center" as const,
+      gap: 8,
+    },
+    clearBtnText: { fontSize: 14, fontWeight: "600" as const, color: "#ef4444" },
+  });
+
+  return (
+    <ScrollView style={s.container} contentContainerStyle={s.content}>
+      {syncMsg !== "" && (
+        <View style={s.msgBox} testID="sync-message">
+          <Text style={s.msgText}>{syncMsg}</Text>
+        </View>
+      )}
+
+      <Text style={s.section}>المزامنة اليدوية</Text>
+      <View style={s.card}>
+        {lastManualSync && (
+          <Text style={[s.rowSub, { marginBottom: 10 }]}>آخر مزامنة: {lastManualSync}</Text>
+        )}
+        <TouchableOpacity
+          style={[s.syncBtn, manualSyncing && { opacity: 0.7 }]}
+          onPress={runManualSync}
+          disabled={manualSyncing}
+          testID="manual-sync-btn"
+        >
+          {manualSyncing ? (
+            <ActivityIndicator color={colors.primaryForeground} size="small" />
+          ) : (
+            <Feather name="refresh-cw" size={18} color={colors.primaryForeground} />
+          )}
+          <Text style={s.syncBtnText}>
+            {manualSyncing ? "جارٍ المزامنة..." : "مزامنة الآن"}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={s.section}>المزامنة التلقائية</Text>
+      <View style={s.card}>
+        <View style={s.row}>
+          <View>
+            <Text style={s.rowLabel}>تفعيل المزامنة التلقائية</Text>
+            <Text style={s.rowSub}>
+              {bgEnabled ? `مفعّلة — كل ${syncInterval} دقيقة` : "متوقفة"}
+            </Text>
+            {lastBgSync && (
+              <Text style={s.rowSub}>آخر مزامنة تلقائية: {lastBgSync}</Text>
+            )}
+          </View>
+          <Switch
+            value={bgEnabled}
+            onValueChange={toggleBackgroundSync}
+            trackColor={{ false: colors.muted, true: colors.primary }}
+            thumbColor={bgEnabled ? colors.primaryForeground : colors.mutedForeground}
+            testID="bg-sync-switch"
+          />
+        </View>
+
+        {bgEnabled && (
+          <View style={s.intervalRow}>
+            {INTERVALS.map((iv) => (
+              <TouchableOpacity
+                key={iv.value}
+                style={[
+                  s.intervalBtn,
+                  {
+                    backgroundColor: syncInterval === iv.value ? colors.primary + "18" : "transparent",
+                    borderColor: syncInterval === iv.value ? colors.primary : colors.border,
+                  },
+                ]}
+                onPress={() => changeInterval(iv.value)}
+                testID={`interval-${iv.value}`}
+              >
+                <Text style={[
+                  s.intervalBtnText,
+                  { color: syncInterval === iv.value ? colors.primary : colors.mutedForeground },
+                ]}>
+                  {iv.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+      </View>
+
+      <Text style={s.section}>الأجهزة المتصلة</Text>
+      <View style={s.card}>
+        {!devicesList?.length ? (
+          <View style={{ alignItems: "center", paddingVertical: 20 }}>
+            <Feather name="smartphone" size={28} color={colors.mutedForeground} />
+            <Text style={{ fontSize: 13, color: colors.mutedForeground, marginTop: 8 }}>
+              لا توجد أجهزة مسجلة بعد
+            </Text>
+          </View>
+        ) : (
+          devicesList.map((device, idx) => (
+            <View
+              key={device.device_id}
+              style={[s.deviceRow, idx === devicesList.length - 1 && { borderBottomWidth: 0 }]}
+            >
+              <View style={{
+                width: 38, height: 38, borderRadius: 10,
+                backgroundColor: colors.primary + "18",
+                alignItems: "center", justifyContent: "center", marginLeft: 12,
+              }}>
+                <Feather name="smartphone" size={17} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.deviceName}>{device.device_name ?? device.device_id}</Text>
+                {device.owner_name && (
+                  <Text style={s.deviceSub}>{device.owner_name}</Text>
+                )}
+                {device.last_sync && (
+                  <Text style={s.deviceSub}>
+                    آخر مزامنة: {new Date(device.last_sync).toLocaleDateString("ar")}
+                  </Text>
+                )}
+              </View>
+            </View>
+          ))
+        )}
+      </View>
+
+      <Text style={s.section}>بيانات الجهاز</Text>
+      <TouchableOpacity style={s.clearBtn} onPress={clearData} testID="clear-data-btn">
+        <Feather name="trash-2" size={18} color="#ef4444" />
+        <Text style={s.clearBtnText}>مسح بيانات المزامنة المحلية</Text>
+      </TouchableOpacity>
+    </ScrollView>
+  );
+}

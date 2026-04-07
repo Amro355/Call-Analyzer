@@ -45,7 +45,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "الرئيسية",
+          title: "الداشبورد",
           tabBarIcon: ({ color }) => <Feather name="bar-chart-2" size={22} color={color} />,
         }}
       />
@@ -57,16 +57,16 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="missed"
+        name="setup"
         options={{
-          title: "الفائتة",
-          tabBarIcon: ({ color }) => <Feather name="phone-missed" size={22} color={color} />,
+          title: "الإعداد",
+          tabBarIcon: ({ color }) => <Feather name="sliders" size={22} color={color} />,
         }}
       />
       <Tabs.Screen
-        name="sync"
+        name="settings"
         options={{
-          title: "الإعداد",
+          title: "الإعدادات",
           tabBarIcon: ({ color }) => <Feather name="settings" size={22} color={color} />,
         }}
       />

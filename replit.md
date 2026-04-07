@@ -20,8 +20,8 @@ lib/db/                      — Drizzle ORM schema (not used in prod yet — AP
 
 - **Monorepo**: pnpm workspaces, Node.js 24
 - **API**: Express 5, better-sqlite3 (SQLite), pino logger
-- **Web**: React 19, Vite, Tailwind CSS 4, Wouter routing, Recharts, shadcn/ui components
-- **Mobile**: Expo SDK 54, expo-router 6, @tanstack/react-query
+- **Web**: React 19, Vite, Tailwind CSS 4, Wouter routing, Chart.js + react-chartjs-2, shadcn/ui components
+- **Mobile**: Expo SDK 54, expo-router 6, @tanstack/react-query, axios, expo-task-manager, expo-background-fetch, react-native-call-log
 - **Validation**: Zod, drizzle-zod
 - **API codegen**: Orval (from `lib/api-spec/openapi.yaml`)
 - **Build**: esbuild
@@ -29,10 +29,13 @@ lib/db/                      — Drizzle ORM schema (not used in prod yet — AP
 ## Key Features
 
 1. **Web dashboard** (6 pages): لوحة التحكم, المكالمات, المكالمات الفائتة, جهات الاتصال, التحليلات, الأجهزة
-2. **Mobile app** (4 tabs): الرئيسية (dashboard), المكالمات (calls), الفائتة (missed), الإعداد (setup/settings)
-   - Server URL configurable via AsyncStorage; device name auto-detected with expo-device
-   - Auto-sync toggle (stored in AsyncStorage); manual sync button; connected devices list
-   - "Clear all settings" danger zone
+2. **Mobile app** (4 tabs): الداشبورد, المكالمات, الإعداد, الإعدادات
+   - **الداشبورد**: incoming calls hero, KPI row, recent 10 calls list
+   - **المكالمات**: full call log with type filters (ALL/INCOMING/OUTGOING/MISSED/REJECTED)
+   - **الإعداد**: server URL, device name (expo-device auto-fill), owner name, call log permission
+   - **الإعدادات**: manual sync (axios + react-native-call-log), background sync (expo-task-manager + expo-background-fetch), interval control, connected devices, clear data
+   - Background task: `CALLYZER_BACKGROUND_SYNC` registered via expo-background-fetch; Android-only (guarded with Platform.OS check)
+   - Call log: `lib/callSync.ts` uses react-native-call-log (requires dev build for READ_CALL_LOG permission)
 3. **Call sync API**: `/api/sync` — devices POST calls in batches; first-call detection built-in
    - Fixed: contact stats only incremented when call is newly inserted (no double-counting on re-sync)
 4. **Google Sheets export**: `/api/export/sheets` — exports all calls; needs OAuth setup (see below)

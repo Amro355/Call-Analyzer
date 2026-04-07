@@ -56,6 +56,10 @@
     "zod-validation-error": "^3.4.0"
   },
   "dependencies": {
-    "expo-device": "^55.0.12"
+    "axios": "^1.14.0",
+    "expo-background-fetch": "^55.0.12",
+    "expo-device": "^55.0.12",
+    "expo-task-manager": "^55.0.12",
+    "react-native-call-log": "^3.0.0"
   }
 }

@@ -1,3 +1,4 @@
+import "../lib/backgroundSync";
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -16,8 +17,7 @@ import { setBaseUrl } from "@workspace/api-client-react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-
-export const SERVER_URL_KEY = "callyzer_server_url";
+import { SERVER_URL_KEY } from "../lib/callSync";
 
 SplashScreen.preventAutoHideAsync();
 

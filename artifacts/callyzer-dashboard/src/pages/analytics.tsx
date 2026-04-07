@@ -6,38 +6,101 @@ import {
   useGetDevices,
 } from "@workspace/api-client-react";
 import {
-  LineChart,
-  Line,
-  BarChart,
-  Bar,
-  PieChart,
-  Pie,
-  Cell,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  BarElement,
+  ArcElement,
+  Filler,
+  Title,
   Tooltip,
   Legend,
-  ResponsiveContainer,
-} from "recharts";
+  type ChartOptions,
+} from "chart.js";
+import { Line, Bar, Doughnut } from "react-chartjs-2";
 
-const PIE_COLORS = [
-  "hsl(183,98%,22%)",
-  "hsl(217,91%,60%)",
-  "hsl(142,76%,36%)",
-  "hsl(0,84%,60%)",
-];
+ChartJS.register(
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  BarElement,
+  ArcElement,
+  Filler,
+  Title,
+  Tooltip,
+  Legend,
+);
 
-const tooltipStyle = {
-  contentStyle: {
-    background: "hsl(var(--card))",
-    border: "1px solid hsl(var(--border))",
-    borderRadius: 8,
-    fontSize: 12,
+const PRIMARY = "hsl(183,98%,22%)";
+const BLUE = "hsl(217,91%,60%)";
+const GREEN = "hsl(142,76%,36%)";
+const RED = "hsl(0,84%,60%)";
+const ORANGE = "hsl(38,92%,50%)";
+
+const baseLineOptions: ChartOptions<"line"> = {
+  responsive: true,
+  maintainAspectRatio: false,
+  interaction: { mode: "index", intersect: false },
+  plugins: {
+    legend: {
+      position: "bottom" as const,
+      labels: { font: { size: 11 }, padding: 16, usePointStyle: true },
+    },
+    tooltip: {
+      backgroundColor: "hsl(var(--card))",
+      titleColor: "hsl(var(--foreground))",
+      bodyColor: "hsl(var(--muted-foreground))",
+      borderColor: "hsl(var(--border))",
+      borderWidth: 1,
+      padding: 10,
+    },
+  },
+  scales: {
+    x: {
+      grid: { color: "hsl(var(--border))" },
+      ticks: { font: { size: 10 }, maxTicksLimit: 10 },
+    },
+    y: {
+      grid: { color: "hsl(var(--border))" },
+      ticks: { font: { size: 11 } },
+      beginAtZero: true,
+    },
   },
 };
+
+const baseBarOptions: ChartOptions<"bar"> = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: "hsl(var(--card))",
+      titleColor: "hsl(var(--foreground))",
+      bodyColor: "hsl(var(--muted-foreground))",
+      borderColor: "hsl(var(--border))",
+      borderWidth: 1,
+      padding: 10,
+    },
+  },
+  scales: {
+    x: {
+      grid: { display: false },
+      ticks: { font: { size: 10 }, maxTicksLimit: 12 },
+    },
+    y: {
+      grid: { color: "hsl(var(--border))" },
+      ticks: { font: { size: 11 } },
+      beginAtZero: true,
+    },
+  },
+};
+
+function SkeletonChart({ height = 200 }: { height?: number }) {
+  return <div className="bg-muted rounded-lg animate-pulse" style={{ height }} />;
+}
 
 export default function AnalyticsPage() {
   const { data: hourly, isLoading: hourlyLoading } = useGetHourlyAnalytics();
@@ -45,155 +108,215 @@ export default function AnalyticsPage() {
   const { data: dashboard } = useGetDashboard();
   const { data: devices } = useGetDevices();
 
-  const hourlyData =
-    hourly?.map((h) => ({ hour: `${h.hour}:00`, مكالمات: h.count })) ?? [];
+  const last30Days = daily?.slice(-30) ?? [];
+  const dailyLabels = last30Days.map((d) => d.date.slice(5));
 
-  const dailyData =
-    daily?.slice(-30).map((d) => ({
-      date: d.date.slice(5),
-      واردة: d.incoming,
-      فائتة: d.missed,
-      صادرة: d.outgoing,
-    })) ?? [];
+  const dailyLineData = {
+    labels: dailyLabels,
+    datasets: [
+      {
+        label: "واردة",
+        data: last30Days.map((d) => d.incoming),
+        borderColor: PRIMARY,
+        backgroundColor: PRIMARY + "18",
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.4,
+      },
+      {
+        label: "فائتة",
+        data: last30Days.map((d) => d.missed),
+        borderColor: RED,
+        backgroundColor: RED + "18",
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.4,
+      },
+      {
+        label: "صادرة",
+        data: last30Days.map((d) => d.outgoing),
+        borderColor: BLUE,
+        backgroundColor: BLUE + "18",
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.4,
+      },
+    ],
+  };
 
-  const callersTrendData =
-    daily?.slice(-30).map((d) => ({
-      date: d.date.slice(5),
-      جديد: d.newCallers,
-      عائد: d.returningCallers,
-    })) ?? [];
+  const callersAreaData = {
+    labels: dailyLabels,
+    datasets: [
+      {
+        label: "جديد",
+        data: last30Days.map((d) => d.newCallers ?? 0),
+        borderColor: GREEN,
+        backgroundColor: GREEN + "30",
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: true,
+        tension: 0.4,
+      },
+      {
+        label: "عائد",
+        data: last30Days.map((d) => d.returningCallers ?? 0),
+        borderColor: PRIMARY,
+        backgroundColor: PRIMARY + "22",
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: true,
+        tension: 0.4,
+      },
+    ],
+  };
 
-  const pieData = dashboard
+  const hourlyLabels = hourly?.map((h) => `${h.hour}:00`) ?? [];
+  const hourlyBarData = {
+    labels: hourlyLabels,
+    datasets: [
+      {
+        label: "عدد المكالمات",
+        data: hourly?.map((h) => h.count) ?? [],
+        backgroundColor: PRIMARY + "cc",
+        borderRadius: 4,
+        borderSkipped: false,
+      },
+    ],
+  };
+
+  const pieLabels = ["واردة", "صادرة", "فائتة", "مرفوضة"];
+  const pieValues = dashboard
     ? [
-        { name: "واردة", value: dashboard.callTypeDistribution.incoming },
-        { name: "صادرة", value: dashboard.callTypeDistribution.outgoing },
-        { name: "فائتة", value: dashboard.callTypeDistribution.missed },
-        { name: "مرفوضة", value: dashboard.callTypeDistribution.rejected },
+        dashboard.callTypeDistribution.incoming,
+        dashboard.callTypeDistribution.outgoing,
+        dashboard.callTypeDistribution.missed,
+        dashboard.callTypeDistribution.rejected,
       ]
-    : [];
+    : [0, 0, 0, 0];
 
-  const devicesData =
-    devices?.map((d) => ({
-      name: d.device_name ?? d.device_id.slice(0, 8),
-      مكالمات: d.call_count,
-    })) ?? [];
+  const doughnutData = {
+    labels: pieLabels,
+    datasets: [
+      {
+        data: pieValues,
+        backgroundColor: [PRIMARY, BLUE, RED, ORANGE],
+        borderWidth: 0,
+        hoverOffset: 6,
+      },
+    ],
+  };
+
+  const doughnutOptions: ChartOptions<"doughnut"> = {
+    responsive: true,
+    maintainAspectRatio: false,
+    cutout: "62%",
+    plugins: {
+      legend: {
+        position: "bottom" as const,
+        labels: { font: { size: 11 }, padding: 14, usePointStyle: true },
+      },
+      tooltip: {
+        backgroundColor: "hsl(var(--card))",
+        titleColor: "hsl(var(--foreground))",
+        bodyColor: "hsl(var(--muted-foreground))",
+        borderColor: "hsl(var(--border))",
+        borderWidth: 1,
+        padding: 10,
+      },
+    },
+  };
+
+  const devicesList = devices ?? [];
+  const devicesBarData = {
+    labels: devicesList.map((d) => d.device_name ?? d.device_id.slice(0, 10)),
+    datasets: [
+      {
+        label: "عدد المكالمات",
+        data: devicesList.map((d) => d.call_count),
+        backgroundColor: BLUE + "cc",
+        borderRadius: 4,
+        borderSkipped: false,
+      },
+    ],
+  };
+
+  const devicesBarOptions: ChartOptions<"bar"> = {
+    ...baseBarOptions,
+    indexAxis: "y" as const,
+    plugins: { ...baseBarOptions.plugins, legend: { display: false } },
+    scales: {
+      x: { grid: { color: "hsl(var(--border))" }, ticks: { font: { size: 11 } }, beginAtZero: true },
+      y: { grid: { display: false }, ticks: { font: { size: 11 } } },
+    },
+  };
 
   return (
     <Layout title="التحليلات">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Daily trend chart */}
-        <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2" data-testid="daily-trend-chart">
+        <div
+          className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2"
+          data-testid="daily-trend-chart"
+        >
           <h3 className="font-semibold text-sm mb-4">الاتجاه اليومي (30 يوم)</h3>
-          {dailyLoading ? (
-            <div className="h-52 bg-muted rounded-lg animate-pulse" />
-          ) : (
-            <ResponsiveContainer width="100%" height={220}>
-              <LineChart data={dailyData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" interval={4} />
-                <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
-                <Tooltip {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line type="monotone" dataKey="واردة" stroke="hsl(183,98%,22%)" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="فائتة" stroke="hsl(0,84%,60%)" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="صادرة" stroke="hsl(217,91%,60%)" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
-          )}
+          <div style={{ height: 220 }}>
+            {dailyLoading ? (
+              <SkeletonChart height={220} />
+            ) : (
+              <Line data={dailyLineData} options={baseLineOptions} />
+            )}
+          </div>
         </div>
 
-        {/* New vs returning callers chart */}
-        <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2" data-testid="new-vs-returning-chart">
+        <div
+          className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2"
+          data-testid="new-vs-returning-chart"
+        >
           <h3 className="font-semibold text-sm mb-1">المتصلون الجدد مقابل العائدون (30 يوم)</h3>
-          <p className="text-xs text-muted-foreground mb-4">مقارنة المتصلين الذين اتصلوا لأول مرة مع المتصلين المعتادين</p>
-          {dailyLoading ? (
-            <div className="h-48 bg-muted rounded-lg animate-pulse" />
-          ) : (
-            <ResponsiveContainer width="100%" height={200}>
-              <AreaChart data={callersTrendData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" interval={4} />
-                <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
-                <Tooltip {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Area
-                  type="monotone"
-                  dataKey="جديد"
-                  stackId="1"
-                  stroke="hsl(142,76%,36%)"
-                  fill="hsl(142,76%,36%,0.3)"
-                  fillOpacity={0.3}
-                  strokeWidth={2}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="عائد"
-                  stackId="1"
-                  stroke="hsl(183,98%,22%)"
-                  fill="hsl(183,98%,22%)"
-                  fillOpacity={0.2}
-                  strokeWidth={2}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          )}
+          <p className="text-xs text-muted-foreground mb-4">
+            مقارنة المتصلين الذين اتصلوا لأول مرة مع المتصلين المعتادين
+          </p>
+          <div style={{ height: 200 }}>
+            {dailyLoading ? (
+              <SkeletonChart height={200} />
+            ) : (
+              <Line data={callersAreaData} options={baseLineOptions} />
+            )}
+          </div>
         </div>
 
-        {/* Hourly distribution */}
-        <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm" data-testid="hourly-chart">
+        <div
+          className="bg-card border border-card-border rounded-xl p-5 shadow-sm"
+          data-testid="hourly-chart"
+        >
           <h3 className="font-semibold text-sm mb-4">التوزيع بالساعة</h3>
-          {hourlyLoading ? (
-            <div className="h-48 bg-muted rounded-lg animate-pulse" />
-          ) : (
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={hourlyData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="hour" tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" interval={2} />
-                <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
-                <Tooltip {...tooltipStyle} />
-                <Bar dataKey="مكالمات" fill="hsl(183,98%,22%)" radius={[3, 3, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          )}
+          <div style={{ height: 200 }}>
+            {hourlyLoading ? (
+              <SkeletonChart height={200} />
+            ) : (
+              <Bar data={hourlyBarData} options={baseBarOptions} />
+            )}
+          </div>
         </div>
 
-        {/* Type distribution pie */}
-        <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm" data-testid="type-distribution-chart">
+        <div
+          className="bg-card border border-card-border rounded-xl p-5 shadow-sm"
+          data-testid="type-distribution-chart"
+        >
           <h3 className="font-semibold text-sm mb-4">توزيع أنواع المكالمات</h3>
-          <ResponsiveContainer width="100%" height={200}>
-            <PieChart>
-              <Pie
-                data={pieData}
-                cx="50%"
-                cy="50%"
-                outerRadius={80}
-                innerRadius={50}
-                paddingAngle={3}
-                dataKey="value"
-              >
-                {pieData.map((_, i) => (
-                  <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip {...tooltipStyle} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-            </PieChart>
-          </ResponsiveContainer>
+          <div style={{ height: 200 }}>
+            <Doughnut data={doughnutData} options={doughnutOptions} />
+          </div>
         </div>
 
-        {/* Devices chart */}
-        {devicesData.length > 0 && (
-          <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2" data-testid="devices-chart">
+        {devicesList.length > 0 && (
+          <div
+            className="bg-card border border-card-border rounded-xl p-5 shadow-sm lg:col-span-2"
+            data-testid="devices-chart"
+          >
             <h3 className="font-semibold text-sm mb-4">توزيع المكالمات بالجهاز</h3>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={devicesData} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
-                <YAxis dataKey="name" type="category" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" width={80} />
-                <Tooltip {...tooltipStyle} />
-                <Bar dataKey="مكالمات" fill="hsl(217,91%,60%)" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            <div style={{ height: Math.max(160, devicesList.length * 36) }}>
+              <Bar data={devicesBarData} options={devicesBarOptions} />
+            </div>
           </div>
         )}
       </div>

@@ -247,7 +247,7 @@ export default function HomeScreen() {
         <Text style={{ fontSize: 15, fontWeight: "700", color: colors.foreground, marginBottom: 10 }}>
           آخر المكالمات
         </Text>
-        {data?.recentCalls?.slice(0, 6).map((call) => {
+        {data?.recentCalls?.slice(0, 10).map((call) => {
           const isIncoming = call.type === "INCOMING";
           const color = call.type === "INCOMING" ? colors.incoming
             : call.type === "OUTGOING" ? colors.outgoing

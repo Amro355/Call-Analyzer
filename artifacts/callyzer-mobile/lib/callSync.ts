@@ -1,0 +1,128 @@
+import { PermissionsAndroid, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import axios from "axios";
+import * as Device from "expo-device";
+
+export const LAST_SYNC_TS_KEY = "callyzer_last_sync_ts";
+export const SERVER_URL_KEY = "callyzer_server_url";
+export const DEVICE_NAME_KEY = "callyzer_device_name";
+export const OWNER_NAME_KEY = "callyzer_owner_name";
+
+type CallType = "INCOMING" | "OUTGOING" | "MISSED" | "REJECTED";
+
+function rawTypeToCallType(rawType: string | number): CallType {
+  const n = typeof rawType === "string" ? parseInt(rawType) : rawType;
+  switch (n) {
+    case 1: return "INCOMING";
+    case 2: return "OUTGOING";
+    case 3: return "MISSED";
+    case 5: return "REJECTED";
+    default: return "INCOMING";
+  }
+}
+
+export function getDeviceId(): string {
+  const model = Device.modelName?.replace(/\s/g, "_") ?? "unknown";
+  const build = Device.osInternalBuildId ?? Platform.OS;
+  return `android_${model}_${build}`.slice(0, 60);
+}
+
+export async function requestCallLogPermission(): Promise<boolean> {
+  if (Platform.OS !== "android") return false;
+  try {
+    const result = await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
+      {
+        title: "إذن سجل المكالمات",
+        message:
+          "يحتاج Callyzer إلى صلاحية قراءة سجل المكالمات لمزامنة بياناتك تلقائياً.",
+        buttonPositive: "السماح",
+        buttonNegative: "رفض",
+        buttonNeutral: "لاحقاً",
+      },
+    );
+    return result === PermissionsAndroid.RESULTS.GRANTED;
+  } catch {
+    return false;
+  }
+}
+
+export type SyncResult = {
+  synced: number;
+  firstCallers: number;
+  skipped: number;
+  error?: string;
+};
+
+export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult> {
+  const [serverUrl, deviceName, ownerName, lastSyncTs] = await Promise.all([
+    AsyncStorage.getItem(SERVER_URL_KEY),
+    AsyncStorage.getItem(DEVICE_NAME_KEY),
+    AsyncStorage.getItem(OWNER_NAME_KEY),
+    AsyncStorage.getItem(LAST_SYNC_TS_KEY),
+  ]);
+
+  if (!serverUrl) {
+    return { synced: 0, firstCallers: 0, skipped: 0, error: "لم يتم تحديد رابط الخادم بعد" };
+  }
+
+  const hasPermission = await requestCallLogPermission();
+  if (!hasPermission) {
+    return { synced: 0, firstCallers: 0, skipped: 0, error: "تم رفض صلاحية قراءة سجل المكالمات" };
+  }
+
+  const sinceMs =
+    sinceOverrideMs ??
+    (lastSyncTs
+      ? parseInt(lastSyncTs)
+      : Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+  let rawCalls: import("react-native-call-log").CallLog[] = [];
+  try {
+    const CallLog = (await import("react-native-call-log")).default;
+    rawCalls = await CallLog.load(200, { minTimestamp: sinceMs });
+  } catch {
+    return {
+      synced: 0,
+      firstCallers: 0,
+      skipped: 0,
+      error: "قراءة سجل المكالمات تتطلب نسخة التطوير (dev build)",
+    };
+  }
+
+  const deviceId = getDeviceId();
+
+  const calls = rawCalls
+    .filter((c) => parseInt(c.timestamp) > sinceMs)
+    .map((c) => {
+      const ts = parseInt(c.timestamp);
+      return {
+        call_id: `${deviceId}_${ts}_${c.phoneNumber.replace(/\D/g, "").slice(-8)}`,
+        phone: c.phoneNumber || "+0000000000",
+        caller_name: c.name ?? null,
+        type: rawTypeToCallType(c.rawType),
+        duration: c.duration,
+        timestamp: new Date(ts).toISOString(),
+      };
+    });
+
+  if (calls.length === 0) {
+    await AsyncStorage.setItem(LAST_SYNC_TS_KEY, String(Date.now()));
+    return { synced: 0, firstCallers: 0, skipped: 0 };
+  }
+
+  const response = await axios.post(
+    `${serverUrl.replace(/\/$/, "")}/api/sync`,
+    {
+      device_id: deviceId,
+      device_name: deviceName ?? Device.modelName ?? "Android Device",
+      owner_name: ownerName ?? null,
+      phone_number: null,
+      calls,
+    },
+    { timeout: 15000 },
+  );
+
+  await AsyncStorage.setItem(LAST_SYNC_TS_KEY, String(Date.now()));
+  return response.data as SyncResult;
+}
