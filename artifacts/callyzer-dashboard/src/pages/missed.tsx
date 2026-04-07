@@ -2,6 +2,7 @@ import { Layout } from "@/components/Layout";
 import {
   useGetMissedCalls,
   useUpdateCallbackStatus,
+  getGetMissedCallsQueryKey,
 } from "@workspace/api-client-react";
 import {
   PhoneMissed,
@@ -55,7 +56,7 @@ export default function MissedPage() {
       { phone, data: { callback_done: currentDone === 0 } },
       {
         onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: ["getMissedCalls"] });
+          queryClient.invalidateQueries({ queryKey: getGetMissedCallsQueryKey() });
         },
       },
     );

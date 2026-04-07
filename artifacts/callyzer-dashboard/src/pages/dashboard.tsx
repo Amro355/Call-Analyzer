@@ -57,7 +57,7 @@ export default function DashboardPage() {
   const { toast } = useToast();
 
   const handleExportSheets = () => {
-    exportToSheets.mutate(undefined as never, {
+    exportToSheets.mutate(undefined, {
       onSuccess: (res) => {
         if (res.spreadsheetUrl) {
           toast({

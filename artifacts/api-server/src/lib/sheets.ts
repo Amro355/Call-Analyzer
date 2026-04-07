@@ -1,6 +1,8 @@
 import { logger } from "./logger";
-import { getDb } from "./database";
+import { getDb, getSetting, setSetting } from "./database";
 import type { sheets_v4 } from "googleapis";
+
+const SPREADSHEET_ID_KEY = "sheets_spreadsheet_id";
 
 type SheetsClient = sheets_v4.Sheets;
 
@@ -24,6 +26,7 @@ export function registerSheetsClient(fn: () => Promise<SheetsClient>): void {
 
 export function setSpreadsheetId(id: string): void {
   spreadsheetId = id;
+  setSetting(SPREADSHEET_ID_KEY, id);
 }
 
 function rowValues(call: SheetRow): string[] {
@@ -45,6 +48,9 @@ function rowValues(call: SheetRow): string[] {
 }
 
 async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
+  if (!spreadsheetId) {
+    spreadsheetId = getSetting(SPREADSHEET_ID_KEY);
+  }
   if (spreadsheetId) return spreadsheetId;
 
   const response = await client.spreadsheets.create({
@@ -77,9 +83,10 @@ async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
     },
   });
 
-  spreadsheetId = response.data.spreadsheetId!;
-  logger.info({ spreadsheetId }, "Created Google Sheets spreadsheet");
-  return spreadsheetId;
+  const newId = response.data.spreadsheetId!;
+  setSpreadsheetId(newId);
+  logger.info({ spreadsheetId: newId }, "Created Google Sheets spreadsheet");
+  return newId;
 }
 
 export async function appendCallsToSheet(calls: SheetRow[]): Promise<void> {

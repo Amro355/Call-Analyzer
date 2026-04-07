@@ -61,6 +61,11 @@ function initSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_calls_type ON calls(type);
     CREATE INDEX IF NOT EXISTS idx_calls_phone ON calls(phone);
     CREATE INDEX IF NOT EXISTS idx_calls_device ON calls(device_id);
+
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL
+    );
   `);
 
   // Migrations: add new columns to existing tables if they don't exist yet
@@ -69,6 +74,19 @@ function initSchema(db: Database.Database): void {
   } catch {
     // Column already exists — safe to ignore
   }
+}
+
+export function getSetting(key: string): string | null {
+  const row = getDb()
+    .prepare("SELECT value FROM settings WHERE key = ?")
+    .get(key) as { value: string } | undefined;
+  return row?.value ?? null;
+}
+
+export function setSetting(key: string, value: string): void {
+  getDb()
+    .prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)")
+    .run(key, value);
 }
 
 function shouldSeed(db: Database.Database): boolean {
