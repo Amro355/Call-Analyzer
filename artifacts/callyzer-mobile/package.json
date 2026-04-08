@@ -61,6 +61,7 @@
     "expo-call-log": "npm:react-native-call-log@3.0.0",
     "expo-contacts": "^14.1.4",
     "expo-device": "^55.0.12",
+    "expo-document-picker": "^55.0.11",
     "expo-task-manager": "^55.0.12"
   }
 }

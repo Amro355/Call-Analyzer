@@ -9,6 +9,7 @@ import {
   Moon,
   Sun,
   PhoneCall,
+  Mic,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,7 @@ const navItems = [
   { href: "/contacts", label: "جهات الاتصال", icon: Users, testId: "nav-contacts" },
   { href: "/analytics", label: "التحليلات", icon: BarChart2, testId: "nav-analytics" },
   { href: "/devices", label: "الأجهزة", icon: Smartphone, testId: "nav-devices" },
+  { href: "/recording-analysis", label: "تحليل التسجيلات", icon: Mic, testId: "nav-recording-analysis" },
 ];
 
 export function Sidebar() {

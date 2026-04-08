@@ -28,7 +28,7 @@ lib/db/                      — Drizzle ORM schema (not used in prod yet — AP
 
 ## Key Features
 
-1. **Web dashboard** (6 pages): لوحة التحكم, المكالمات, المكالمات الفائتة, جهات الاتصال, التحليلات, الأجهزة
+1. **Web dashboard** (7 pages): لوحة التحكم, المكالمات, المكالمات الفائتة, جهات الاتصال, التحليلات, الأجهزة, **تحليل التسجيلات** (جديد)
 2. **Mobile app** (4 tabs): الداشبورد, المكالمات, الإعداد, الإعدادات
    - **الداشبورد**: incoming calls hero, KPI row, recent 10 calls list
    - **المكالمات**: full call log with type filters (ALL/INCOMING/OUTGOING/MISSED/REJECTED)
@@ -43,6 +43,13 @@ lib/db/                      — Drizzle ORM schema (not used in prod yet — AP
 5. **Analytics**: hourly/daily trend, call type distribution, new vs returning callers, missed caller analysis
 6. **Callback tracking**: missed callers have a "تم الرد" (called back) toggle; stored in contacts.callback_done
    - `PATCH /api/contacts/:phone/callback` — toggles callback_done for a contact
+7. **AI Call Recording Analysis** (NEW):
+   - Web: `/recording-analysis` page — drag-and-drop audio upload, Whisper STT, GPT analysis (summary/sentiment/topics/action items), history log
+   - Mobile: "تحليل التسجيلات" section in Settings screen — expo-document-picker to pick audio file, upload to server
+   - API: `POST /api/analysis/upload` (multipart, multer, 50MB limit); `GET /api/analysis`; `GET /api/analysis/:id`
+   - DB: `call_analysis` table in SQLite (phone, call_id, filename, transcription, summary, sentiment, topics, action_items, language, created_at)
+   - Models: `gpt-4o-mini-transcribe` (Whisper STT), `gpt-5.2` (GPT analysis)
+   - Env: `AI_INTEGRATIONS_OPENAI_BASE_URL` + `AI_INTEGRATIONS_OPENAI_API_KEY` (provisioned via Replit AI Integrations)
 
 ## Database
 

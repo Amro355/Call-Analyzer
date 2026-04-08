@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useGetDevices } from "@workspace/api-client-react";
 import React, { useEffect, useState } from "react";
+import * as DocumentPicker from "expo-document-picker";
 import {
   ActivityIndicator,
   Alert,
@@ -17,7 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 
 import { useColors } from "@/hooks/useColors";
-import { syncCallLog, LAST_SYNC_TS_KEY } from "../../lib/callSync";
+import { syncCallLog, LAST_SYNC_TS_KEY, SERVER_URL_KEY } from "../../lib/callSync";
 import { syncDeviceContacts } from "../../lib/contactSync";
 import {
   registerBackgroundSync,
@@ -48,6 +49,11 @@ export default function SettingsScreen() {
   const [lastBgSync, setLastBgSync] = useState<string | null>(null);
   const [contactsSyncing, setContactsSyncing] = useState(false);
   const [contactsSyncMsg, setContactsSyncMsg] = useState("");
+  const [recordingUploading, setRecordingUploading] = useState(false);
+  const [recordingMsg, setRecordingMsg] = useState("");
+  const [recordingResult, setRecordingResult] = useState<{
+    summary?: string; sentiment?: string; topics?: string[]; action_items?: string[];
+  } | null>(null);
 
   useEffect(() => {
     async function loadState() {
@@ -137,6 +143,65 @@ export default function SettingsScreen() {
     } finally {
       setContactsSyncing(false);
       setTimeout(() => setContactsSyncMsg(""), 5000);
+    }
+  }
+
+  async function uploadRecordingForAnalysis() {
+    setRecordingUploading(true);
+    setRecordingMsg("");
+    setRecordingResult(null);
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ["audio/*", "video/mp4", "application/octet-stream"],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled) {
+        setRecordingUploading(false);
+        return;
+      }
+      const asset = picked.assets[0];
+      if (!asset) {
+        setRecordingMsg("لم يتم اختيار ملف");
+        setRecordingUploading(false);
+        return;
+      }
+
+      setRecordingMsg("جارٍ التفريغ والتحليل...");
+
+      const serverUrl = await AsyncStorage.getItem(SERVER_URL_KEY);
+      if (!serverUrl) {
+        setRecordingMsg("الرجاء تحديد رابط الخادم أولاً");
+        setRecordingUploading(false);
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("audio", {
+        uri: asset.uri,
+        name: asset.name,
+        type: asset.mimeType ?? "audio/mpeg",
+      } as unknown as Blob);
+
+      const resp = await fetch(`${serverUrl.replace(/\/$/, "")}/api/analysis/upload`, {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: "فشل الرفع" }));
+        setRecordingMsg(`خطأ: ${err.error ?? "فشل الرفع"}`);
+      } else {
+        const result = await resp.json();
+        setRecordingResult(result);
+        setRecordingMsg("تم التحليل بنجاح ✓");
+        if (Platform.OS !== "web") {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+      }
+    } catch (e: unknown) {
+      setRecordingMsg(`فشل: ${String(e)}`);
+    } finally {
+      setRecordingUploading(false);
     }
   }
 
@@ -246,6 +311,25 @@ export default function SettingsScreen() {
       gap: 8,
     },
     clearBtnText: { fontSize: 14, fontWeight: "600" as const, color: "#ef4444" },
+    syncMsg: { fontSize: 12, color: colors.primary, marginTop: 8, textAlign: "center" as const },
+    analysisBox: {
+      backgroundColor: colors.primary + "10",
+      borderRadius: 8,
+      padding: 10,
+    },
+    analysisBadge: { fontSize: 11, fontWeight: "700" as const, marginBottom: 4 },
+    analysisText: { fontSize: 13, color: colors.foreground, lineHeight: 19 },
+    sentimentBadge: {
+      paddingHorizontal: 10, paddingVertical: 3,
+      borderRadius: 20,
+    },
+    sentimentText: { fontSize: 12, fontWeight: "600" as const },
+    topicTag: {
+      backgroundColor: colors.primary + "15",
+      paddingHorizontal: 8, paddingVertical: 3,
+      borderRadius: 12,
+    },
+    topicText: { fontSize: 12, color: colors.primary, fontWeight: "500" as const },
   });
 
   return (
@@ -400,6 +484,78 @@ export default function SettingsScreen() {
               </View>
             </View>
           ))
+        )}
+      </View>
+
+      <Text style={s.section}>تحليل التسجيلات</Text>
+      <View style={s.card}>
+        <Text style={s.cardTitle}>رفع تسجيل مكالمة للتحليل</Text>
+        <Text style={s.cardSub}>اختر ملفاً صوتياً لتفريغه وتحليل محتواه بالذكاء الاصطناعي</Text>
+        <TouchableOpacity
+          style={[s.syncBtn, recordingUploading && { opacity: 0.6 }]}
+          onPress={uploadRecordingForAnalysis}
+          disabled={recordingUploading}
+          testID="upload-recording-btn"
+        >
+          {recordingUploading ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Feather name="upload" size={17} color={colors.primary} />
+          )}
+          <Text style={s.syncBtnText}>{recordingUploading ? "جارٍ التحليل..." : "اختيار ملف ورفعه"}</Text>
+        </TouchableOpacity>
+        {recordingMsg !== "" && (
+          <Text style={[s.syncMsg, recordingMsg.includes("✓") ? { color: "#16a34a" } : {}]}>
+            {recordingMsg}
+          </Text>
+        )}
+        {recordingResult && (
+          <View style={{ marginTop: 12, gap: 8 }}>
+            {recordingResult.summary ? (
+              <View style={s.analysisBox}>
+                <Text style={[s.analysisBadge, { color: colors.primary }]}>الملخص</Text>
+                <Text style={s.analysisText}>{recordingResult.summary}</Text>
+              </View>
+            ) : null}
+            {recordingResult.sentiment ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={s.cardSub}>المشاعر:</Text>
+                <View style={[s.sentimentBadge,
+                  recordingResult.sentiment === "إيجابي" ? { backgroundColor: "#dcfce7" } :
+                  recordingResult.sentiment === "سلبي" ? { backgroundColor: "#fee2e2" } :
+                  { backgroundColor: "#f1f5f9" }
+                ]}>
+                  <Text style={[s.sentimentText,
+                    recordingResult.sentiment === "إيجابي" ? { color: "#16a34a" } :
+                    recordingResult.sentiment === "سلبي" ? { color: "#dc2626" } :
+                    { color: "#64748b" }
+                  ]}>{recordingResult.sentiment}</Text>
+                </View>
+              </View>
+            ) : null}
+            {recordingResult.topics && recordingResult.topics.length > 0 ? (
+              <View>
+                <Text style={s.cardSub}>المواضيع:</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
+                  {recordingResult.topics.map((t, i) => (
+                    <View key={i} style={s.topicTag}>
+                      <Text style={s.topicText}>{t}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+            {recordingResult.action_items && recordingResult.action_items.length > 0 ? (
+              <View>
+                <Text style={s.cardSub}>الإجراءات المطلوبة:</Text>
+                {recordingResult.action_items.map((a, i) => (
+                  <Text key={i} style={[s.analysisText, { marginTop: 2 }]}>
+                    {i + 1}. {a}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+          </View>
         )}
       </View>
 

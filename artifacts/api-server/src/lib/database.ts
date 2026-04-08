@@ -66,6 +66,23 @@ function initSchema(db: Database.Database): void {
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS call_analysis (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      phone TEXT,
+      call_id TEXT,
+      filename TEXT,
+      transcription TEXT,
+      summary TEXT,
+      sentiment TEXT,
+      topics TEXT,
+      action_items TEXT,
+      language TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_analysis_phone ON call_analysis(phone);
+    CREATE INDEX IF NOT EXISTS idx_analysis_created ON call_analysis(created_at DESC);
   `);
 
   // Migrations: add new columns to existing tables if they don't exist yet
