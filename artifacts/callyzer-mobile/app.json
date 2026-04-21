@@ -16,7 +16,16 @@
     "ios": {
       "supportsTablet": false
     },
-    "android": {},
+    "android": {
+      "package": "com.callyzer.mobile",
+      "permissions": [
+        "READ_CALL_LOG",
+        "READ_PHONE_STATE",
+        "READ_CONTACTS",
+        "READ_EXTERNAL_STORAGE",
+        "READ_MEDIA_AUDIO"
+      ]
+    },
     "web": {
       "favicon": "./assets/images/icon.png"
     },
