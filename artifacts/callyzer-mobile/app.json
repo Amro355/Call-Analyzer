@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Callyzer — تطبيق المكالمات",
-    "slug": "callyzer-mobile",
+    "slug": "app-call",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -42,6 +42,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "74d37131-9e61-468b-b85f-d09dd40fc16f"
+      }
+    },
+    "owner": "amrodigitals-organization"
   }
 }
