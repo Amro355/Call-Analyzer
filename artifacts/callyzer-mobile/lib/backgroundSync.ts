@@ -3,6 +3,7 @@ import * as TaskManager from "expo-task-manager";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { syncCallLog } from "./callSync";
+import { scanAndUploadNewRecordings, isAutoscanEnabled } from "./recordingsWatcher";
 
 export const BACKGROUND_SYNC_TASK = "CALLYZER_BACKGROUND_SYNC";
 export const BG_SYNC_ENABLED_KEY = "callyzer_bg_sync_enabled";
@@ -19,6 +20,14 @@ if (IS_NATIVE) {
         return BackgroundFetch.BackgroundFetchResult.NoData;
       }
       await syncCallLog();
+      // Also auto-scan recordings folder if enabled
+      if (await isAutoscanEnabled()) {
+        try {
+          await scanAndUploadNewRecordings();
+        } catch {
+          // ignore — recording scan failures shouldn't fail the whole sync
+        }
+      }
       await AsyncStorage.setItem(LAST_BG_SYNC_KEY, new Date().toISOString());
       return BackgroundFetch.BackgroundFetchResult.NewData;
     } catch {

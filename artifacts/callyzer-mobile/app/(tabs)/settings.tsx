@@ -28,6 +28,15 @@ import {
   BG_SYNC_INTERVAL_KEY,
   BG_SYNC_ENABLED_KEY,
 } from "../../lib/backgroundSync";
+import {
+  pickRecordingsFolder,
+  getStoredRecordingsFolder,
+  clearStoredRecordingsFolder,
+  scanAndUploadNewRecordings,
+  isAutoscanEnabled,
+  setAutoscanEnabled,
+  type ScanResult,
+} from "../../lib/recordingsWatcher";
 
 const INTERVALS = [
   { label: "كل 15 دقيقة", value: 15 },
@@ -54,6 +63,11 @@ export default function SettingsScreen() {
   const [recordingResult, setRecordingResult] = useState<{
     summary?: string; sentiment?: string; topics?: string[]; action_items?: string[];
   } | null>(null);
+  const [folderUri, setFolderUri] = useState<string | null>(null);
+  const [autoscan, setAutoscan] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanMsg, setScanMsg] = useState("");
+  const [lastScanResult, setLastScanResult] = useState<ScanResult | null>(null);
 
   useEffect(() => {
     async function loadState() {
@@ -69,9 +83,76 @@ export default function SettingsScreen() {
       if (lastBg) setLastBgSync(new Date(lastBg).toLocaleTimeString("ar"));
       const registered = await isBackgroundSyncRegistered();
       setBgEnabled(registered);
+      const [storedFolder, autoOn] = await Promise.all([
+        getStoredRecordingsFolder(),
+        isAutoscanEnabled(),
+      ]);
+      setFolderUri(storedFolder);
+      setAutoscan(autoOn);
     }
     loadState();
   }, []);
+
+  async function handlePickFolder() {
+    try {
+      const uri = await pickRecordingsFolder();
+      if (uri) {
+        setFolderUri(uri);
+        setScanMsg("✓ تم اختيار المجلد");
+      } else {
+        setScanMsg("لم يتم اختيار مجلد");
+      }
+    } catch (e: unknown) {
+      Alert.alert("خطأ", String(e));
+    }
+  }
+
+  async function handleClearFolder() {
+    await clearStoredRecordingsFolder();
+    setFolderUri(null);
+    setLastScanResult(null);
+    setScanMsg("تم مسح المجلد");
+  }
+
+  async function handleScanNow() {
+    setScanning(true);
+    setScanMsg("");
+    setLastScanResult(null);
+    try {
+      const result = await scanAndUploadNewRecordings();
+      setLastScanResult(result);
+      if (result.errors.length > 0 && result.uploaded === 0) {
+        setScanMsg(`تنبيه: ${result.errors[0]}`);
+      } else {
+        setScanMsg(`✓ تم رفع ${result.uploaded} من أصل ${result.scanned} ملف`);
+        if (Platform.OS !== "web") {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+      }
+    } catch (e: unknown) {
+      setScanMsg(`فشل: ${String(e)}`);
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  async function handleToggleAutoscan(value: boolean) {
+    await setAutoscanEnabled(value);
+    setAutoscan(value);
+    setScanMsg(value ? "✓ تم تفعيل الفحص التلقائي" : "تم إيقاف الفحص التلقائي");
+  }
+
+  function shortenFolderUri(uri: string): string {
+    try {
+      const decoded = decodeURIComponent(uri);
+      const tree = decoded.split("/tree/").pop() ?? decoded;
+      const parts = tree.split(":");
+      const path = parts[parts.length - 1] ?? tree;
+      return path || decoded.slice(-40);
+    } catch {
+      return uri.slice(-40);
+    }
+  }
 
   async function toggleBackgroundSync(value: boolean) {
     try {
@@ -330,6 +411,8 @@ export default function SettingsScreen() {
       borderRadius: 12,
     },
     topicText: { fontSize: 12, color: colors.primary, fontWeight: "500" as const },
+    cardTitle: { fontSize: 14, fontWeight: "600" as const, color: colors.foreground, marginBottom: 4 },
+    cardSub: { fontSize: 12, color: colors.mutedForeground, marginBottom: 8, lineHeight: 18 },
   });
 
   return (
@@ -485,6 +568,104 @@ export default function SettingsScreen() {
             </View>
           ))
         )}
+      </View>
+
+      <Text style={s.section}>مجلد التسجيلات التلقائي</Text>
+      <View style={s.card}>
+        <Text style={s.cardTitle}>مراقبة مجلد تسجيلات المكالمات</Text>
+        <Text style={s.cardSub}>
+          اختر المجلد الذي يحفظ فيه هاتفك تسجيلات المكالمات (مثل /Recordings/Call). سنرفع كل تسجيل
+          جديد تلقائياً ونحلّله بالذكاء الاصطناعي.
+        </Text>
+
+        {folderUri ? (
+          <View style={{ marginTop: 8, padding: 8, backgroundColor: "#f1f5f9", borderRadius: 6 }}>
+            <Text style={[s.cardSub, { fontSize: 11 }]}>المجلد المختار:</Text>
+            <Text style={{ fontSize: 12, color: colors.text, marginTop: 2 }} numberOfLines={2}>
+              {shortenFolderUri(folderUri)}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+          <TouchableOpacity
+            style={[s.syncBtn, { flex: 1 }]}
+            onPress={handlePickFolder}
+            testID="pick-folder-btn"
+          >
+            <Feather name="folder" size={17} color={colors.primary} />
+            <Text style={s.syncBtnText}>{folderUri ? "تغيير المجلد" : "اختيار المجلد"}</Text>
+          </TouchableOpacity>
+          {folderUri ? (
+            <TouchableOpacity
+              style={[s.syncBtn, { flex: 1 }, scanning && { opacity: 0.6 }]}
+              onPress={handleScanNow}
+              disabled={scanning}
+              testID="scan-folder-btn"
+            >
+              {scanning ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Feather name="upload-cloud" size={17} color={colors.primary} />
+              )}
+              <Text style={s.syncBtnText}>{scanning ? "جارٍ الفحص..." : "فحص ورفع الآن"}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {folderUri ? (
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginTop: 12,
+              paddingTop: 12,
+              borderTopWidth: 1,
+              borderTopColor: "#e2e8f0",
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={s.cardTitle}>الفحص التلقائي في الخلفية</Text>
+              <Text style={[s.cardSub, { fontSize: 11 }]}>
+                يفحص المجلد ضمن جدول المزامنة التلقائية
+              </Text>
+            </View>
+            <Switch
+              value={autoscan}
+              onValueChange={handleToggleAutoscan}
+              trackColor={{ true: colors.primary }}
+              testID="autoscan-switch"
+            />
+          </View>
+        ) : null}
+
+        {scanMsg !== "" && (
+          <Text style={[s.syncMsg, scanMsg.includes("✓") ? { color: "#16a34a" } : {}]}>
+            {scanMsg}
+          </Text>
+        )}
+
+        {lastScanResult && lastScanResult.errors.length > 0 ? (
+          <View style={{ marginTop: 8 }}>
+            <Text style={[s.cardSub, { color: "#dc2626" }]}>
+              فشل {lastScanResult.failed} ملف:
+            </Text>
+            {lastScanResult.errors.slice(0, 3).map((err, i) => (
+              <Text key={i} style={{ fontSize: 11, color: "#dc2626", marginTop: 2 }}>
+                • {err}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        {folderUri ? (
+          <TouchableOpacity onPress={handleClearFolder} style={{ marginTop: 8 }}>
+            <Text style={{ fontSize: 12, color: "#dc2626", textAlign: "center" }}>
+              مسح اختيار المجلد
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <Text style={s.section}>تحليل التسجيلات</Text>
