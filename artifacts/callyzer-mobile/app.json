@@ -2,12 +2,12 @@
   "expo": {
     "name": "Callyzer — تطبيق المكالمات",
     "slug": "app-call",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "callyzer-mobile",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": false,
+    "newArchEnabled": true,
     "splash": {
       "image": "./assets/images/icon.png",
       "resizeMode": "contain",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.callyzer.mobile",
-      "versionCode": 6,
+      "versionCode": 7,
       "permissions": [
         "READ_CALL_LOG",
         "READ_PHONE_STATE",
