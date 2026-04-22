@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.callyzer.mobile",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "READ_CALL_LOG",
         "READ_PHONE_STATE",
