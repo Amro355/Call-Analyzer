@@ -140,6 +140,9 @@ async function startMetro(expoPublicDomain, expoPublicReplId) {
     ...process.env,
     EXPO_PUBLIC_DOMAIN: expoPublicDomain,
     EXPO_PUBLIC_REPL_ID: expoPublicReplId,
+    EXPO_NO_TELEMETRY: "1",
+    EXPO_NO_REDIRECT_APP_URL: "1",
+    RCT_NO_LAUNCH_PACKAGER: "1",
   };
 
   if (expoPublicReplId) {
@@ -177,17 +180,21 @@ async function startMetro(expoPublicDomain, expoPublicReplId) {
     });
   }
 
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 300; i++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     const healthy = await checkMetroHealth();
     if (healthy) {
-      console.log("Metro ready");
+      console.log(`Metro ready after ${i + 1}s`);
       return;
+    }
+
+    if (i % 30 === 29) {
+      console.log(`Still waiting for Metro... (${i + 1}s elapsed)`);
     }
   }
 
-  console.error("Metro timeout");
+  console.error("Metro timeout after 300s");
   process.exit(1);
 }
 
