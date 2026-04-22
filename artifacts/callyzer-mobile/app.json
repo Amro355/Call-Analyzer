@@ -40,9 +40,7 @@
       "expo-font",
       "expo-web-browser"
     ],
-    "experiments": {
-      "typedRoutes": true
-    },
+    "experiments": {},
     "extra": {
       "eas": {
         "projectId": "74d37131-9e61-468b-b85f-d09dd40fc16f"
