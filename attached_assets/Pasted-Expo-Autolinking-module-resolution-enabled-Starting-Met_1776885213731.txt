@@ -1,0 +1,89 @@
+Expo Autolinking module resolution enabled
+Starting Metro Bundler
+Android node_modules/.pnpm/expo-router@6.0.23_@types+react-dom@19.1.11_@types+react@19.1.17__@types+react@19.1.17__56f4cd395be98de83f1febfa85dadb8c/node_modules/expo-router/entry.js ░░░░░░░░░░░░░░░░  0.0% (0/1)
+Android Bundling failed 345ms node_modules/.pnpm/expo-router@6.0.23_@types+react-dom@19.1.11_@types+react@19.1.17__@types+react@19.1.17__56f4cd395be98de83f1febfa85dadb8c/node_modules/expo-router/entry.js (1 module)
+SyntaxError: ../../node_modules/.pnpm/expo-router@6.0.23_@types+react-dom@19.1.11_@types+react@19.1.17__@types+react@19.1.17__56f4cd395be98de83f1febfa85dadb8c/node_modules/expo-router/entry.js: [BABEL] /home/expo/workingdir/build/node_modules/.pnpm/expo-router@6.0.23_@types+react-dom@19.1.11_@types+react@19.1.17__@types+react@19.1.17__56f4cd395be98de83f1febfa85dadb8c/node_modules/expo-router/entry.js: Cannot find module 'react-native-worklets/plugin'
+Require stack:
+- /home/expo/workingdir/build/node_modules/.pnpm/react-native-reanimated@4.1.7_react-native@0.83.6_@babel+core@7.29.0_@types+react@19.1.17_react@19.2.0__react@19.2.0/node_modules/react-native-reanimated/plugin/index.js
+- /home/expo/workingdir/build/node_modules/.pnpm/babel-preset-expo@55.0.18_@babel+core@7.29.0_@babel+runtime@7.28.6_expo@55.0.16_react-refresh@0.14.2/node_modules/babel-preset-expo/build/index.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/files/module-types.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/files/configuration.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/files/index.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/index.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transform-worker/metro-transform-worker.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transform-worker/transform-worker.js
+- /home/expo/workingdir/build/node_modules/.pnpm/metro@0.83.6/node_modules/metro/src/DeltaBundler/Worker.flow.js
+- /home/expo/workingdir/build/node_modules/.pnpm/metro@0.83.6/node_modules/metro/src/DeltaBundler/Worker.js
+- /home/expo/workingdir/build/node_modules/.pnpm/jest-worker@29.7.0/node_modules/jest-worker/build/workers/threadChild.js (While processing: "/home/expo/workingdir/build/node_modules/.pnpm/babel-preset-expo@55.0.18_@babel+core@7.29.0_@babel+runtime@7.28.6_expo@55.0.16_react-refresh@0.14.2/node_modules/babel-preset-expo/build/index.js")
+Error: [BABEL] /home/expo/workingdir/build/node_modules/.pnpm/expo-router@6.0.23_@types+react-dom@19.1.11_@types+react@19.1.17__@types+react@19.1.17__56f4cd395be98de83f1febfa85dadb8c/node_modules/expo-router/entry.js: Cannot find module 'react-native-worklets/plugin'
+Require stack:
+- /home/expo/workingdir/build/node_modules/.pnpm/react-native-reanimated@4.1.7_react-native@0.83.6_@babel+core@7.29.0_@types+react@19.1.17_react@19.2.0__react@19.2.0/node_modules/react-native-reanimated/plugin/index.js
+- /home/expo/workingdir/build/node_modules/.pnpm/babel-preset-expo@55.0.18_@babel+core@7.29.0_@babel+runtime@7.28.6_expo@55.0.16_react-refresh@0.14.2/node_modules/babel-preset-expo/build/index.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/files/module-types.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/files/configuration.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/files/index.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/index.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transform-worker/metro-transform-worker.js
+- /home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transform-worker/transform-worker.js
+- /home/expo/workingdir/build/node_modules/.pnpm/metro@0.83.6/node_modules/metro/src/DeltaBundler/Worker.flow.js
+- /home/expo/workingdir/build/node_modules/.pnpm/metro@0.83.6/node_modules/metro/src/DeltaBundler/Worker.js
+- /home/expo/workingdir/build/node_modules/.pnpm/jest-worker@29.7.0/node_modules/jest-worker/build/workers/threadChild.js (While processing: "/home/expo/workingdir/build/node_modules/.pnpm/babel-preset-expo@55.0.18_@babel+core@7.29.0_@babel+runtime@7.28.6_expo@55.0.16_react-refresh@0.14.2/node_modules/babel-preset-expo/build/index.js")
+    at Function._resolveFilename (node:internal/modules/cjs/loader:1212:15)
+    at Function._load (node:internal/modules/cjs/loader:1043:27)
+    at Module.require (node:internal/modules/cjs/loader:1298:19)
+    at require (node:internal/modules/helpers:182:18)
+    at Object.<anonymous> (/home/expo/workingdir/build/node_modules/.pnpm/react-native-reanimated@4.1.7_react-native@0.83.6_@babel+core@7.29.0_@types+react@19.1.17_react@19.2.0__react@19.2.0/node_modules/react-native-reanimated/plugin/index.js:2:16)
+    at Module._compile (node:internal/modules/cjs/loader:1529:14)
+    at Object..js (node:internal/modules/cjs/loader:1613:10)
+    at Module.load (node:internal/modules/cjs/loader:1275:32)
+    at Function._load (node:internal/modules/cjs/loader:1096:12)
+    at Module.require (node:internal/modules/cjs/loader:1298:19)
+    at require (node:internal/modules/helpers:182:18)
+    at babelPresetExpo (/home/expo/workingdir/build/node_modules/.pnpm/babel-preset-expo@55.0.18_@babel+core@7.29.0_@babel+runtime@7.28.6_expo@55.0.16_react-refresh@0.14.2/node_modules/babel-preset-expo/build/index.js:320:62)
+    at sync (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/gensync-utils/async.js:30:25)
+    at sync (/home/expo/workingdir/build/node_modules/.pnpm/gensync@1.0.0-beta.2/node_modules/gensync/index.js:182:19)
+    at /home/expo/workingdir/build/node_modules/.pnpm/gensync@1.0.0-beta.2/node_modules/gensync/index.js:210:24
+    at Generator.next (<anonymous>)
+    at /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/full.js:180:21
+    at Generator.next (<anonymous>)
+    at Function.<anonymous> (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/gensync-utils/async.js:21:3)
+    at Generator.next (<anonymous>)
+    at evaluateSync (/home/expo/workingdir/build/node_modules/.pnpm/gensync@1.0.0-beta.2/node_modules/gensync/index.js:251:28)
+    at Function.sync (/home/expo/workingdir/build/node_modules/.pnpm/gensync@1.0.0-beta.2/node_modules/gensync/index.js:89:14)
+    at sync (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/gensync-utils/async.js:61:25)
+    at sync (/home/expo/workingdir/build/node_modules/.pnpm/gensync@1.0.0-beta.2/node_modules/gensync/index.js:182:19)
+    at onFirstPause (/home/expo/workingdir/build/node_modules/.pnpm/gensync@1.0.0-beta.2/node_modules/gensync/index.js:210:24)
+    at Generator.next (<anonymous>)
+    at cachedFunction (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/caching.js:52:46)
+    at cachedFunction.next (<anonymous>)
+    at loadPresetDescriptor (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/full.js:292:43)
+    at loadPresetDescriptor.next (<anonymous>)
+    at recursePresetDescriptors (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/full.js:77:31)
+    at recursePresetDescriptors.next (<anonymous>)
+    at /home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/full.js:156:21
+    at Generator.next (<anonymous>)
+    at loadFullConfig (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/config/full.js:113:5)
+    at loadFullConfig.next (<anonymous>)
+    at transform (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/transform.js:20:44)
+    at transform.next (<anonymous>)
+    at evaluateSync (/home/expo/workingdir/build/node_modules/.pnpm/gensync@1.0.0-beta.2/node_modules/gensync/index.js:251:28)
+    at sync (/home/expo/workingdir/build/node_modules/.pnpm/gensync@1.0.0-beta.2/node_modules/gensync/index.js:89:14)
+    at stopHiding - secret - don't use this - v1 (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/errors/rewrite-stack-trace.js:47:12)
+    at Object.transformSync (/home/expo/workingdir/build/node_modules/.pnpm/@babel+core@7.29.0/node_modules/@babel/core/lib/transform.js:40:76)
+    at parseWithBabel (/home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transformSync.js:75:18)
+    at transformSync (/home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transformSync.js:64:12)
+    at Object.transform (/home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/babel-transformer.js:132:58)
+    at transformJSWithBabel (/home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transform-worker/metro-transform-worker.js:481:47)
+    at Object.transform (/home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transform-worker/metro-transform-worker.js:598:12)
+    at Object.transform (/home/expo/workingdir/build/node_modules/.pnpm/@expo+metro-config@55.0.17_expo@55.0.16_typescript@5.9.3/node_modules/@expo/metro-config/build/transform-worker/transform-worker.js:178:19)
+    at transformFile (/home/expo/workingdir/build/node_modules/.pnpm/metro@0.83.6/node_modules/metro/src/DeltaBundler/Worker.flow.js:67:36)
+pnpm expo export:embed --eager --platform android --dev false exited with non-zero code: 1
+
+Fail job
+
+1ms
+
+
+Build failed
+
+pnpm expo export:embed --eager --platform android --dev false exited with non-zero code: 1
