@@ -4,7 +4,8 @@ import { fileURLToPath } from "url";
 import { logger } from "./logger";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, "..", "..", "calls.db");
+const DB_PATH =
+  process.env["DB_PATH"] || path.join(__dirname, "..", "..", "calls.db");
 
 let _db: Database.Database | null = null;
 

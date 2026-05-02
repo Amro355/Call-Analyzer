@@ -69,20 +69,35 @@ pnpm --filter @workspace/api-spec run codegen        # Regenerate API hooks from
 
 ## Environment Variables
 
+### Replit (auto-injected)
 - `PORT` — assigned per-workflow by Replit (each artifact has its own port)
+- `BASE_PATH` — URL path prefix per-artifact (e.g. `/callyzer-dashboard`)
 - `EXPO_PUBLIC_DOMAIN` — set to `$REPLIT_DEV_DOMAIN` in the Expo workflow script
 - `REPLIT_CONNECTORS_HOSTNAME`, `REPL_IDENTITY`, `WEB_REPL_RENEWAL` — auto-injected by Replit for integrations
 
+### Ubuntu / External Server (set in /opt/callyzer/.env)
+- `PORT` — port the API server listens on (default: 4000)
+- `DB_PATH` — absolute path to the SQLite database file (default: next to dist/index.mjs)
+- `GOOGLE_SERVICE_ACCOUNT_JSON` — full JSON content of Google Service Account key file
+- `NODE_ENV=production`
+
 ## Google Sheets Integration
 
-`artifacts/api-server/src/lib/sheets.ts` contains the full export logic.
-`registerSheetsClient(fn)` must be called with the OAuth client from Replit's Google Sheets connector.
-Status: **pending OAuth setup** — connector ID `connector:ccfg_google-sheet_E42A9F6CA62546F68A1FECA0E8`
+Two modes supported (auto-detected in `sheetsClient.ts`):
+1. **Google Service Account** (priority) — set `GOOGLE_SERVICE_ACCOUNT_JSON` env var; works on any server
+2. **Replit OAuth connector** (fallback) — uses `REPLIT_CONNECTORS_HOSTNAME` + `REPL_IDENTITY`/`WEB_REPL_RENEWAL`
 
-After OAuth completes:
-1. Call `addIntegration("connection:conn_...")` to get the code snippet
-2. Create `artifacts/api-server/src/lib/sheetsClient.ts` from the snippet
-3. In `artifacts/api-server/src/app.ts`, import and call `registerSheetsClient(getUncachableGoogleSheetsClient)`
+`artifacts/api-server/src/lib/sheets.ts` contains the full export logic.
+
+## Ubuntu Deployment
+
+See `DEPLOY.md` for the full step-by-step guide. Summary:
+- `bash scripts/deploy-build.sh` — builds API + Dashboard
+- `deploy/nginx.conf` — Nginx reverse proxy config
+- `deploy/callyzer-api.service` — systemd service for the API
+- `deploy/.env.example` — environment variable template
+- DB path configurable via `DB_PATH` env var
+- Dashboard: `BASE_PATH` and `PORT` now have sensible defaults (no crash outside Replit)
 
 ## API Endpoints
 

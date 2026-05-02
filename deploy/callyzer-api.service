@@ -1,0 +1,18 @@
+[Unit]
+Description=Callyzer API Server
+After=network.target
+
+[Service]
+Type=simple
+User=callyzer
+WorkingDirectory=/opt/callyzer/api-server
+EnvironmentFile=/opt/callyzer/.env
+ExecStart=/usr/bin/node --enable-source-maps dist/index.mjs
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=callyzer-api
+
+[Install]
+WantedBy=multi-user.target

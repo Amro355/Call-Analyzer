@@ -1,0 +1,189 @@
+# دليل نشر Callyzer على سرفر Ubuntu
+
+## المتطلبات
+
+- Ubuntu 22.04 LTS أو أحدث
+- Node.js 20+
+- pnpm 9+
+- Nginx
+- مستخدم نظام `callyzer` (للتشغيل الآمن)
+
+```bash
+# تثبيت Node.js 20
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt-get install -y nodejs
+
+# تثبيت pnpm
+npm install -g pnpm
+
+# تثبيت Nginx
+sudo apt install -y nginx
+
+# إنشاء مستخدم النظام
+sudo useradd -r -s /bin/false callyzer
+
+# إنشاء مجلدات العمل
+sudo mkdir -p /opt/callyzer/{api-server,dashboard,data}
+sudo chown -R callyzer:callyzer /opt/callyzer
+```
+
+---
+
+## 1. بناء المشروع
+
+على جهاز التطوير (أو السرفر مباشرة):
+
+```bash
+# من جذر المشروع
+bash scripts/deploy-build.sh
+```
+
+---
+
+## 2. نسخ الملفات إلى السرفر
+
+```bash
+# API server
+rsync -av artifacts/api-server/dist/         user@YOUR_SERVER:/opt/callyzer/api-server/dist/
+rsync -av artifacts/api-server/package.json  user@YOUR_SERVER:/opt/callyzer/api-server/
+
+# Dashboard (ملفات ستاتيك)
+rsync -av artifacts/callyzer-dashboard/dist/public/ user@YOUR_SERVER:/opt/callyzer/dashboard/
+
+# تثبيت dependencies للـ API على السرفر
+ssh user@YOUR_SERVER "cd /opt/callyzer/api-server && npm install --production"
+```
+
+---
+
+## 3. إعداد متغيرات البيئة
+
+```bash
+sudo cp deploy/.env.example /opt/callyzer/.env
+sudo nano /opt/callyzer/.env
+```
+
+الحقول الأساسية التي يجب تعبئتها:
+
+| المتغير | الوصف |
+|---|---|
+| `PORT` | بورت الـ API (افتراضي: 4000) |
+| `DB_PATH` | مسار قاعدة البيانات (افتراضي: `/opt/callyzer/data/calls.db`) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | محتوى ملف Service Account لـ Google Sheets |
+| `NODE_ENV` | اضبطه على `production` |
+
+```bash
+sudo chown root:callyzer /opt/callyzer/.env
+sudo chmod 640 /opt/callyzer/.env
+```
+
+---
+
+## 4. إعداد Google Service Account (لـ Google Sheets)
+
+1. افتح [Google Cloud Console](https://console.cloud.google.com/)
+2. أنشئ مشروعاً جديداً أو استخدم مشروعاً موجوداً
+3. فعّل **Google Sheets API**:
+   - من القائمة: APIs & Services → Library → ابحث عن "Google Sheets API" → Enable
+4. أنشئ Service Account:
+   - من القائمة: IAM & Admin → Service Accounts → Create Service Account
+   - اسمه مثلاً: `callyzer-sheets`
+5. أنشئ مفتاح JSON:
+   - انقر على الـ Service Account → Keys → Add Key → JSON
+   - احفظ الملف
+6. الصق محتوى ملف JSON كاملاً في متغير `GOOGLE_SERVICE_ACCOUNT_JSON` في ملف `.env`
+
+> **ملاحظة:** عند تصدير مكالمة لأول مرة، سيتم إنشاء جدول بيانات جديد تلقائياً في Google Drive
+> الخاص بحساب الـ Service Account. لمشاركته معك، شارك رابط الجدول يدوياً أو أضف بريدك الإلكتروني
+> في إعدادات الجدول.
+
+---
+
+## 5. إعداد systemd service
+
+```bash
+sudo cp deploy/callyzer-api.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable callyzer-api
+sudo systemctl start callyzer-api
+
+# التحقق
+sudo systemctl status callyzer-api
+sudo journalctl -u callyzer-api -f
+```
+
+---
+
+## 6. إعداد Nginx
+
+```bash
+# انسخ إعداد Nginx
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/callyzer
+
+# عدّل YOUR_DOMAIN بعنوان السرفر أو الدومين
+sudo nano /etc/nginx/sites-available/callyzer
+
+# فعّل الإعداد
+sudo ln -s /etc/nginx/sites-available/callyzer /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+---
+
+## 7. ربط تطبيق الموبايل (APK) بالسرفر الجديد
+
+عند بناء الـ APK عبر EAS، اضبط متغير البيئة ليشير إلى سرفرك:
+
+```bash
+# في مجلد artifacts/callyzer-mobile
+EXPO_PUBLIC_DOMAIN=YOUR_DOMAIN npx eas-cli@latest build \
+  --platform android \
+  --profile preview \
+  --clear-cache
+```
+
+أو أضف ملف `.env.production` في `artifacts/callyzer-mobile/`:
+
+```
+EXPO_PUBLIC_DOMAIN=YOUR_DOMAIN
+```
+
+---
+
+## 8. التحقق من الإعداد
+
+```bash
+# API يعمل؟
+curl http://YOUR_DOMAIN/api/health
+
+# Dashboard يفتح؟
+curl -I http://YOUR_DOMAIN
+
+# سجلات الـ API
+sudo journalctl -u callyzer-api --since "1 hour ago"
+```
+
+---
+
+## تحديث المشروع
+
+```bash
+# 1. ابنِ النسخة الجديدة
+bash scripts/deploy-build.sh
+
+# 2. انسخ الملفات إلى السرفر
+rsync -av artifacts/api-server/dist/ user@YOUR_SERVER:/opt/callyzer/api-server/dist/
+rsync -av artifacts/callyzer-dashboard/dist/public/ user@YOUR_SERVER:/opt/callyzer/dashboard/
+
+# 3. أعد تشغيل الخدمة
+ssh user@YOUR_SERVER "sudo systemctl restart callyzer-api"
+```
+
+---
+
+## ملاحظات أمنية
+
+- ضبط جدار الحماية: افتح البورت 80 و 443 فقط للعموم، وأغلق البورت 4000 خارجياً
+- استخدم HTTPS مع Let's Encrypt: `sudo apt install certbot python3-certbot-nginx && sudo certbot --nginx -d YOUR_DOMAIN`
+- لا تشارك ملف `.env` أو محتوى `GOOGLE_SERVICE_ACCOUNT_JSON` مع أحد

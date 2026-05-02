@@ -1,5 +1,24 @@
-// Google Sheets integration — Replit connector: google-sheet
+// Google Sheets integration
+// Supports two auth modes:
+//   1. Google Service Account (GOOGLE_SERVICE_ACCOUNT_JSON env var) — for Ubuntu/external servers
+//   2. Replit OAuth connector (REPLIT_CONNECTORS_HOSTNAME + REPL_IDENTITY/WEB_REPL_RENEWAL) — for Replit deployment
 import { google } from "googleapis";
+
+// ── Service Account mode ──────────────────────────────────────────────────────
+
+function tryServiceAccountClient() {
+  const json = process.env["GOOGLE_SERVICE_ACCOUNT_JSON"];
+  if (!json) return null;
+
+  const credentials = JSON.parse(json) as Record<string, unknown>;
+  const auth = new google.auth.GoogleAuth({
+    credentials,
+    scopes: ["https://www.googleapis.com/auth/spreadsheets"],
+  });
+  return google.sheets({ version: "v4", auth });
+}
+
+// ── Replit OAuth connector mode ───────────────────────────────────────────────
 
 let connectionSettings: {
   settings: {
@@ -16,7 +35,7 @@ function extractToken(settings: typeof connectionSettings): string | undefined {
   );
 }
 
-async function getAccessToken(): Promise<string> {
+async function getReplitAccessToken(): Promise<string> {
   if (
     connectionSettings &&
     connectionSettings.settings.expires_at &&
@@ -33,8 +52,11 @@ async function getAccessToken(): Promise<string> {
     ? "depl " + process.env["WEB_REPL_RENEWAL"]
     : null;
 
-  if (!xReplitToken) {
-    throw new Error("X-Replit-Token not found for repl/depl");
+  if (!hostname || !xReplitToken) {
+    throw new Error(
+      "Google Sheets not configured. Set GOOGLE_SERVICE_ACCOUNT_JSON for external servers, " +
+        "or configure the Replit google-sheet connector for Replit deployments."
+    );
   }
 
   const res = await fetch(
@@ -55,15 +77,22 @@ async function getAccessToken(): Promise<string> {
   const accessToken = extractToken(connectionSettings);
 
   if (!connectionSettings || !accessToken) {
-    throw new Error("Google Sheet not connected");
+    throw new Error("Google Sheet not connected via Replit connector");
   }
   return accessToken;
 }
 
+// ── Public API ────────────────────────────────────────────────────────────────
+
 // WARNING: Never cache this client.
 // Access tokens expire — always call fresh per request.
 export async function getUncachableGoogleSheetClient() {
-  const accessToken = await getAccessToken();
+  // Prefer Service Account (works on Ubuntu and any server)
+  const saClient = tryServiceAccountClient();
+  if (saClient) return saClient;
+
+  // Fallback: Replit OAuth connector (Replit deployment only)
+  const accessToken = await getReplitAccessToken();
   const oauth2Client = new google.auth.OAuth2();
   oauth2Client.setCredentials({ access_token: accessToken });
   return google.sheets({ version: "v4", auth: oauth2Client });
