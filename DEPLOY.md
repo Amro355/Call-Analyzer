@@ -66,7 +66,8 @@ rsync -av deploy-dist/.env.example    user@YOUR_SERVER:/opt/callyzer/.env.exampl
 ## 3. إعداد متغيرات البيئة
 
 ```bash
-sudo cp deploy/.env.example /opt/callyzer/.env
+# انسخ النموذج (الذي رُفع بالفعل في الخطوة 2) وعدّل القيم
+sudo cp /opt/callyzer/.env.example /opt/callyzer/.env
 sudo nano /opt/callyzer/.env
 ```
 
@@ -106,10 +107,12 @@ sudo chmod 640 /opt/callyzer/.env
 
 ---
 
-## 5. إعداد systemd service
+## 5. إعداد خدمة الـ API (systemd أو PM2)
+
+### الخيار أ — systemd (موصى به)
 
 ```bash
-sudo cp deploy/callyzer-api.service /etc/systemd/system/
+sudo cp /opt/callyzer/deploy/callyzer-api.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable callyzer-api
 sudo systemctl start callyzer-api
@@ -119,13 +122,33 @@ sudo systemctl status callyzer-api
 sudo journalctl -u callyzer-api -f
 ```
 
+### الخيار ب — PM2 (بديل)
+
+```bash
+# تثبيت PM2
+sudo npm install -g pm2
+
+# تشغيل الـ API
+PORT=4000 DB_PATH=/opt/callyzer/data/calls.db \
+  pm2 start /opt/callyzer/api-server/dist/index.mjs \
+  --name callyzer-api \
+  --node-args="--enable-source-maps"
+
+# تشغيل تلقائي عند إعادة التشغيل
+pm2 startup
+pm2 save
+```
+
 ---
 
 ## 6. إعداد Nginx
 
+> **ملاحظة Port:** إعداد Nginx يفترض أن الـ API يعمل على البورت `4000` (القيمة الافتراضية في `.env`).
+> إذا غيّرت `PORT` في ملف `.env`، عدّل رقم البورت أيضاً في `nginx.conf` (السطر `proxy_pass http://127.0.0.1:4000`).
+
 ```bash
-# انسخ إعداد Nginx
-sudo cp deploy/nginx.conf /etc/nginx/sites-available/callyzer
+# انسخ إعداد Nginx من الملفات التي رُفعت مسبقاً
+sudo cp /opt/callyzer/deploy/nginx.conf /etc/nginx/sites-available/callyzer
 
 # عدّل YOUR_DOMAIN بعنوان السرفر أو الدومين
 sudo nano /etc/nginx/sites-available/callyzer
