@@ -1,0 +1,167 @@
+import { Router, type IRouter } from "express";
+import { getDb } from "../lib/database";
+import { SyncCallsBody, SyncCallsResponse, SyncContactsBody, SyncContactsResponse } from "@workspace/api-zod";
+import { appendCallsToSheet, appendLeadsToSheet } from "../lib/sheets";
+
+const router: IRouter = Router();
+
+router.post("/sync", async (req, res): Promise<void> => {
+  const parsed = SyncCallsBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const { device_id, device_name, owner_name, phone_number, calls } =
+    parsed.data;
+  const db = getDb();
+
+  // Upsert device
+  db.prepare(`
+    INSERT INTO devices (device_id, device_name, owner_name, phone_number, last_sync)
+    VALUES (?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(device_id) DO UPDATE SET
+      device_name = excluded.device_name,
+      owner_name = excluded.owner_name,
+      phone_number = excluded.phone_number,
+      last_sync = excluded.last_sync
+  `).run(device_id, device_name ?? null, owner_name ?? null, phone_number ?? null);
+
+  const insertContact = db.prepare(`
+    INSERT OR IGNORE INTO contacts (phone, name, call_count, first_seen, last_seen)
+    VALUES (?, ?, 1, ?, ?)
+  `);
+
+  const updateContactName = db.prepare(`
+    UPDATE contacts SET name = ? WHERE phone = ? AND name IS NULL
+  `);
+
+  const updateContact = db.prepare(`
+    UPDATE contacts SET call_count = call_count + 1, last_seen = ? WHERE phone = ?
+  `);
+
+  const insertCall = db.prepare(`
+    INSERT OR IGNORE INTO calls (call_id, device_id, phone, caller_name, type, duration, timestamp, is_first_call)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  let synced = 0;
+  let firstCallers = 0;
+  let skipped = 0;
+  const newCallObjects: Array<{
+    phone: string;
+    caller_name: string | null;
+    type: string;
+    duration: number;
+    timestamp: string;
+    device_id: string;
+    is_first_call: number;
+  }> = [];
+
+  const tx = db.transaction(() => {
+    for (const call of calls) {
+      // Determine if this is a new contact BEFORE inserting the call
+      const existing = db
+        .prepare("SELECT id FROM contacts WHERE phone = ?")
+        .get(call.phone);
+      const isFirst = existing ? 0 : 1;
+
+      // Attempt to insert the call (IGNORE means duplicate call_id is skipped)
+      const result = insertCall.run(
+        call.call_id,
+        device_id,
+        call.phone,
+        call.caller_name ?? null,
+        call.type,
+        call.duration,
+        call.timestamp,
+        isFirst,
+      );
+
+      if (result.changes > 0) {
+        // Call was successfully inserted — now update contact stats
+        if (isFirst) {
+          insertContact.run(
+            call.phone,
+            call.caller_name ?? null,
+            call.timestamp,
+            call.timestamp,
+          );
+          firstCallers++;
+        } else {
+          if (call.caller_name) {
+            updateContactName.run(call.caller_name, call.phone);
+          }
+          updateContact.run(call.timestamp, call.phone);
+        }
+        synced++;
+        newCallObjects.push({
+          phone: call.phone,
+          caller_name: call.caller_name ?? null,
+          type: call.type,
+          duration: call.duration,
+          timestamp: call.timestamp,
+          device_id,
+          is_first_call: isFirst,
+        });
+      } else {
+        skipped++;
+      }
+    }
+  });
+
+  tx();
+
+  // Async push to Google Sheets — all new calls (non-blocking, best effort)
+  if (newCallObjects.length > 0) {
+    appendCallsToSheet(newCallObjects).catch((err) => {
+      req.log.warn({ err }, "Failed to append calls to Google Sheets");
+    });
+  }
+
+  // Push any first-time caller (any type) to "عملاء محتملون" sheet immediately
+  const newLeads = newCallObjects.filter((c) => c.is_first_call === 1);
+  if (newLeads.length > 0) {
+    appendLeadsToSheet(newLeads).catch((err) => {
+      req.log.warn({ err }, "Failed to append leads to Google Sheets");
+    });
+  }
+
+  res.json(
+    SyncCallsResponse.parse({ synced, firstCallers, skipped }),
+  );
+});
+
+router.post("/sync/contacts", async (req, res): Promise<void> => {
+  const parsed = SyncContactsBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const { contacts } = parsed.data;
+  const db = getDb();
+
+  const upsert = db.prepare(`
+    INSERT INTO contacts (phone, name, call_count, first_seen, last_seen)
+    VALUES (?, ?, 0, datetime('now'), datetime('now'))
+    ON CONFLICT(phone) DO UPDATE SET
+      name = CASE WHEN contacts.name IS NULL OR contacts.name = '' THEN excluded.name ELSE contacts.name END
+  `);
+
+  const tx = db.transaction(() => {
+    let imported = 0;
+    for (const c of contacts) {
+      const normalizedPhone = c.phone.replace(/\s+/g, "");
+      if (!normalizedPhone) continue;
+      const result = upsert.run(normalizedPhone, c.name.trim());
+      if (result.changes > 0) imported++;
+    }
+    return imported;
+  });
+
+  const imported = tx();
+  res.json(SyncContactsResponse.parse({ imported, total: contacts.length }));
+});
+
+export default router;

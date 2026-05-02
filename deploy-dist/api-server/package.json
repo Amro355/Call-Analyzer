@@ -4,38 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "export NODE_ENV=development && (cd ../../node_modules/.pnpm/better-sqlite3@12.8.0/node_modules/better-sqlite3 && test -f build/Release/better_sqlite3.node || ./node_modules/.bin/prebuild-install) && pnpm run build && pnpm run start",
-    "build": "node ./build.mjs",
-    "start": "node --enable-source-maps ./dist/index.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
-  },
-  "dependencies": {
-    "@workspace/api-zod": "workspace:*",
-    "@workspace/db": "workspace:*",
-    "@workspace/integrations-openai-ai-server": "workspace:*",
-    "better-sqlite3": "^12.8.0",
-    "openai": "^6.27.0",
-    "p-limit": "^7.3.0",
-    "p-retry": "^7.1.1",
-    "cookie-parser": "^1.4.7",
-    "cors": "^2",
-    "drizzle-orm": "catalog:",
-    "express": "^5",
-    "googleapis": "148.0.0",
-    "multer": "^1.4.5-lts.1",
-    "pino": "^9",
-    "pino-http": "^10"
-  },
-  "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/cookie-parser": "^1.4.10",
-    "@types/cors": "^2.8.19",
-    "@types/express": "^5.0.6",
-    "@types/multer": "^1.4.12",
-    "@types/node": "catalog:",
-    "esbuild": "^0.27.3",
-    "esbuild-plugin-pino": "^2.3.3",
-    "pino-pretty": "^13",
-    "thread-stream": "3.1.0"
+    "start": "node --enable-source-maps ./dist/index.mjs"
   }
 }

@@ -1,0 +1,172 @@
+import { Router, type IRouter, type Request, type Response } from "express";
+import multer from "multer";
+import { getDb } from "../lib/database";
+import { logger } from "../lib/logger";
+import { openai } from "@workspace/integrations-openai-ai-server";
+import { toFile } from "openai";
+
+const router: IRouter = Router();
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ["audio/", "video/mp4", "video/webm", "application/octet-stream"];
+    if (allowed.some((t) => file.mimetype.startsWith(t)) || file.originalname.match(/\.(mp3|m4a|wav|ogg|webm|mp4|aac|flac)$/i)) {
+      cb(null, true);
+    } else {
+      cb(new Error("نوع الملف غير مدعوم. الرجاء رفع ملف صوتي."));
+    }
+  },
+});
+
+type AnalysisRow = {
+  id: number;
+  phone: string | null;
+  call_id: string | null;
+  filename: string | null;
+  transcription: string | null;
+  summary: string | null;
+  sentiment: string | null;
+  topics: string | null;
+  action_items: string | null;
+  language: string | null;
+  created_at: string;
+};
+
+router.post("/analysis/upload", upload.single("audio"), async (req: Request, res: Response): Promise<void> => {
+  if (!req.file) {
+    res.status(400).json({ error: "لم يتم إرفاق ملف صوتي" });
+    return;
+  }
+
+  const phone = typeof req.body.phone === "string" ? req.body.phone : null;
+  const call_id = typeof req.body.call_id === "string" ? req.body.call_id : null;
+  const filename = req.file.originalname;
+
+  try {
+    logger.info({ filename, size: req.file.size }, "Transcribing audio...");
+
+    const ext = filename.split(".").pop()?.toLowerCase() ?? "mp3";
+    const mimeMap: Record<string, string> = {
+      mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav",
+      ogg: "audio/ogg", webm: "audio/webm", aac: "audio/aac",
+      flac: "audio/flac", mp4: "video/mp4",
+    };
+    const mimeType = mimeMap[ext] ?? "audio/mpeg";
+
+    const audioFile = await toFile(req.file.buffer, filename, { type: mimeType });
+
+    const transcriptionResp = await openai.audio.transcriptions.create({
+      file: audioFile,
+      model: "gpt-4o-mini-transcribe",
+      response_format: "json",
+    });
+
+    const transcription = transcriptionResp.text ?? "";
+    const language = (transcriptionResp as { language?: string }).language ?? "ar";
+
+    logger.info({ chars: transcription.length }, "Transcription done. Analyzing...");
+
+    const analysisResp = await openai.chat.completions.create({
+      model: "gpt-5.2",
+      max_completion_tokens: 8192,
+      messages: [
+        {
+          role: "system",
+          content: `أنت محلل مكالمات محترف. حلّل نص المكالمة المُفرَّغ وأعطِ استجابة JSON فقط بدون أي نص إضافي.
+الاستجابة يجب أن تكون بالشكل التالي بالضبط:
+{
+  "summary": "ملخص المكالمة في 2-3 جمل",
+  "sentiment": "إيجابي | سلبي | محايد",
+  "topics": ["الموضوع 1", "الموضوع 2"],
+  "action_items": ["إجراء مطلوب 1", "إجراء مطلوب 2"],
+  "call_type": "استفسار | شكوى | طلب | دعم | مبيعات | أخرى"
+}`,
+        },
+        {
+          role: "user",
+          content: `نص المكالمة:\n${transcription}`,
+        },
+      ],
+    });
+
+    let summary = "";
+    let sentiment = "محايد";
+    let topics: string[] = [];
+    let action_items: string[] = [];
+
+    try {
+      const raw = analysisResp.choices[0]?.message?.content ?? "{}";
+      const cleaned = raw.replace(/```json|```/g, "").trim();
+      const parsed = JSON.parse(cleaned);
+      summary = parsed.summary ?? "";
+      sentiment = parsed.sentiment ?? "محايد";
+      topics = parsed.topics ?? [];
+      action_items = parsed.action_items ?? [];
+    } catch {
+      summary = analysisResp.choices[0]?.message?.content ?? "";
+    }
+
+    const db = getDb();
+    const result = db.prepare(`
+      INSERT INTO call_analysis (phone, call_id, filename, transcription, summary, sentiment, topics, action_items, language)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      phone, call_id, filename, transcription, summary, sentiment,
+      JSON.stringify(topics), JSON.stringify(action_items), language,
+    );
+
+    res.json({
+      id: result.lastInsertRowid,
+      phone,
+      call_id,
+      filename,
+      transcription,
+      summary,
+      sentiment,
+      topics,
+      action_items,
+      language,
+    });
+  } catch (err) {
+    logger.error({ err }, "Analysis failed");
+    res.status(500).json({ error: "فشل التحليل. تحقق من الملف الصوتي وحاول مجدداً." });
+  }
+});
+
+router.get("/analysis", (_req: Request, res: Response): void => {
+  const db = getDb();
+  const rows = db.prepare(`
+    SELECT * FROM call_analysis ORDER BY created_at DESC LIMIT 100
+  `).all() as AnalysisRow[];
+
+  const parsed = rows.map((r) => ({
+    ...r,
+    topics: safeParseJson(r.topics, []),
+    action_items: safeParseJson(r.action_items, []),
+  }));
+
+  res.json(parsed);
+});
+
+router.get("/analysis/:id", (req: Request, res: Response): void => {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM call_analysis WHERE id = ?").get(req.params.id) as AnalysisRow | undefined;
+  if (!row) {
+    res.status(404).json({ error: "التحليل غير موجود" });
+    return;
+  }
+  res.json({
+    ...row,
+    topics: safeParseJson(row.topics, []),
+    action_items: safeParseJson(row.action_items, []),
+  });
+});
+
+function safeParseJson<T>(val: string | null, fallback: T): T {
+  if (!val) return fallback;
+  try { return JSON.parse(val); } catch { return fallback; }
+}
+
+export default router;

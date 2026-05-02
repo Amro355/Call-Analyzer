@@ -1,0 +1,109 @@
+import { Router, type IRouter } from "express";
+import { getDb } from "../lib/database";
+import { ExportToSheetsResponse, GetCallsQueryParams } from "@workspace/api-zod";
+import { exportAllCallsToSheet } from "../lib/sheets";
+
+const router: IRouter = Router();
+
+router.get("/export/csv", async (req, res): Promise<void> => {
+  const params = GetCallsQueryParams.safeParse(req.query);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const { type, device_id, date_from, date_to, search, first_only } = params.data;
+
+  const db = getDb();
+
+  const conditions: string[] = [];
+  const args: (string | number | boolean)[] = [];
+
+  if (type) {
+    conditions.push("c.type = ?");
+    args.push(type);
+  }
+  if (device_id) {
+    conditions.push("c.device_id = ?");
+    args.push(device_id);
+  }
+  if (date_from) {
+    conditions.push("c.timestamp >= ?");
+    args.push(date_from);
+  }
+  if (date_to) {
+    const normalizedTo = date_to.length === 10 ? `${date_to}T23:59:59.999Z` : date_to;
+    conditions.push("c.timestamp <= ?");
+    args.push(normalizedTo);
+  }
+  if (search) {
+    conditions.push("(c.phone LIKE ? OR c.caller_name LIKE ?)");
+    args.push(`%${search}%`, `%${search}%`);
+  }
+  if (first_only) {
+    conditions.push("c.is_first_call = 1");
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const calls = db
+    .prepare(
+      `SELECT c.*, d.device_name, d.owner_name
+       FROM calls c
+       LEFT JOIN devices d ON c.device_id = d.device_id
+       ${where}
+       ORDER BY c.timestamp DESC`,
+    )
+    .all(...args) as Array<Record<string, unknown>>;
+
+  const headers = [
+    "الوقت",
+    "الرقم",
+    "الاسم",
+    "النوع",
+    "المدة (ثانية)",
+    "الجهاز",
+    "المالك",
+    "متصل جديد",
+  ];
+
+  const typeMap: Record<string, string> = {
+    INCOMING: "واردة",
+    OUTGOING: "صادرة",
+    MISSED: "فائتة",
+    REJECTED: "مرفوضة",
+  };
+
+  const rows = calls.map((c) => [
+    c.timestamp,
+    c.phone,
+    c.caller_name ?? "",
+    typeMap[c.type as string] ?? c.type,
+    c.duration,
+    c.device_name ?? "",
+    c.owner_name ?? "",
+    c.is_first_call ? "نعم" : "لا",
+  ]);
+
+  const csv = [headers, ...rows]
+    .map((row) =>
+      row
+        .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
+        .join(","),
+    )
+    .join("\n");
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="callyzer-export-${new Date().toISOString().split("T")[0]}.csv"`,
+  );
+  res.send("\uFEFF" + csv); // BOM for Excel UTF-8
+});
+
+router.post("/export/sheets", async (req, res): Promise<void> => {
+  const result = await exportAllCallsToSheet();
+  res.json(ExportToSheetsResponse.parse(result));
+});
+
+export default router;

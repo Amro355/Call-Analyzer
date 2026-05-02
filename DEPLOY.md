@@ -2,27 +2,28 @@
 
 ## المتطلبات
 
-- Ubuntu 22.04 LTS أو أحدث
+### جهاز التطوير (الذي تبني منه)
+- pnpm 9+ (لتشغيل `deploy-build.sh`)
 - Node.js 20+
-- pnpm 9+
+
+### السرفر (Ubuntu)
+- Ubuntu 22.04 LTS أو أحدث
+- **Node.js 20+ فقط** — لا حاجة لـ pnpm على السرفر (node_modules محزومة مع الـ build)
 - Nginx
 - مستخدم نظام `callyzer` (للتشغيل الآمن)
 
 ```bash
-# تثبيت Node.js 20
+# على السرفر: تثبيت Node.js 20
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
-# تثبيت pnpm
-npm install -g pnpm
-
-# تثبيت Nginx
+# على السرفر: تثبيت Nginx
 sudo apt install -y nginx
 
-# إنشاء مستخدم النظام
+# على السرفر: إنشاء مستخدم النظام
 sudo useradd -r -s /bin/false callyzer
 
-# إنشاء مجلدات العمل
+# على السرفر: إنشاء مجلدات العمل
 sudo mkdir -p /opt/callyzer/{api-server,dashboard,data}
 sudo chown -R callyzer:callyzer /opt/callyzer
 ```
@@ -31,27 +32,29 @@ sudo chown -R callyzer:callyzer /opt/callyzer
 
 ## 1. بناء المشروع
 
-على جهاز التطوير (أو السرفر مباشرة):
+على جهاز التطوير (الـ monorepo):
 
 ```bash
 # من جذر المشروع
 bash scripts/deploy-build.sh
 ```
 
+هذا ينتج مجلد `deploy-dist/` يحتوي على:
+- `api-server/` — سيرفر Node.js مع `node_modules` مُحزومة (لا حاجة لـ npm install)
+- `dashboard/` — ملفات ستاتيك للـ Dashboard
+- `deploy/` — ملفات إعداد Nginx و systemd
+- `.env.example` — نموذج متغيرات البيئة
+
 ---
 
 ## 2. نسخ الملفات إلى السرفر
 
 ```bash
-# API server
-rsync -av artifacts/api-server/dist/         user@YOUR_SERVER:/opt/callyzer/api-server/dist/
-rsync -av artifacts/api-server/package.json  user@YOUR_SERVER:/opt/callyzer/api-server/
+# API server (self-contained — لا حاجة لـ npm install على السرفر)
+rsync -av --delete deploy-dist/api-server/ user@YOUR_SERVER:/opt/callyzer/api-server/
 
 # Dashboard (ملفات ستاتيك)
-rsync -av artifacts/callyzer-dashboard/dist/public/ user@YOUR_SERVER:/opt/callyzer/dashboard/
-
-# تثبيت dependencies للـ API على السرفر
-ssh user@YOUR_SERVER "cd /opt/callyzer/api-server && npm install --production"
+rsync -av --delete deploy-dist/dashboard/ user@YOUR_SERVER:/opt/callyzer/dashboard/
 ```
 
 ---
