@@ -133,11 +133,12 @@ sudo systemctl reload nginx
 
 ## 7. ربط تطبيق الموبايل (APK) بالسرفر الجديد
 
-عند بناء الـ APK عبر EAS، اضبط متغير البيئة ليشير إلى سرفرك:
+عند بناء الـ APK عبر EAS، استخدم `EXPO_PUBLIC_API_URL` ليشير مباشرةً إلى عنوان سرفرك.
+هذا المتغير يأخذ الأولوية على `EXPO_PUBLIC_DOMAIN` المستخدم في Replit.
 
 ```bash
 # في مجلد artifacts/callyzer-mobile
-EXPO_PUBLIC_DOMAIN=YOUR_DOMAIN npx eas-cli@latest build \
+EXPO_PUBLIC_API_URL=https://YOUR_DOMAIN npx eas-cli@latest build \
   --platform android \
   --profile preview \
   --clear-cache
@@ -146,8 +147,11 @@ EXPO_PUBLIC_DOMAIN=YOUR_DOMAIN npx eas-cli@latest build \
 أو أضف ملف `.env.production` في `artifacts/callyzer-mobile/`:
 
 ```
-EXPO_PUBLIC_DOMAIN=YOUR_DOMAIN
+EXPO_PUBLIC_API_URL=https://YOUR_DOMAIN
 ```
+
+> **ملاحظة:** يمكن للمستخدم تغيير عنوان السرفر يدوياً من داخل التطبيق في شاشة الإعداد،
+> وهذا يتجاوز القيمة الافتراضية المبنية في الـ APK.
 
 ---
 

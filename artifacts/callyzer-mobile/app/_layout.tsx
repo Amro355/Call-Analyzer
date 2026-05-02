@@ -47,10 +47,17 @@ export default function RootLayout() {
     async function initServerUrl() {
       try {
         const stored = await AsyncStorage.getItem(SERVER_URL_KEY);
-        const defaultUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+        // EXPO_PUBLIC_API_URL takes priority (for external/Ubuntu servers).
+        // Falls back to EXPO_PUBLIC_DOMAIN for Replit dev/staging.
+        const defaultUrl =
+          process.env.EXPO_PUBLIC_API_URL ??
+          `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
         setBaseUrl(stored ?? defaultUrl);
       } catch {
-        setBaseUrl(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
+        const defaultUrl =
+          process.env.EXPO_PUBLIC_API_URL ??
+          `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+        setBaseUrl(defaultUrl);
       } finally {
         setUrlReady(true);
       }
