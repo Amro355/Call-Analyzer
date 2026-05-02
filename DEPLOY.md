@@ -50,11 +50,15 @@ bash scripts/deploy-build.sh
 ## 2. نسخ الملفات إلى السرفر
 
 ```bash
-# API server (self-contained — لا حاجة لـ npm install على السرفر)
+# API server (self-contained — node_modules محزومة، لا حاجة لـ npm install)
 rsync -av --delete deploy-dist/api-server/ user@YOUR_SERVER:/opt/callyzer/api-server/
 
 # Dashboard (ملفات ستاتيك)
 rsync -av --delete deploy-dist/dashboard/ user@YOUR_SERVER:/opt/callyzer/dashboard/
+
+# ملفات إعداد Nginx و systemd و env template
+rsync -av deploy-dist/deploy/         user@YOUR_SERVER:/opt/callyzer/deploy/
+rsync -av deploy-dist/.env.example    user@YOUR_SERVER:/opt/callyzer/.env.example
 ```
 
 ---
@@ -162,7 +166,7 @@ EXPO_PUBLIC_API_URL=https://YOUR_DOMAIN
 
 ```bash
 # API يعمل؟
-curl http://YOUR_DOMAIN/api/health
+curl http://YOUR_DOMAIN/api/healthz
 
 # Dashboard يفتح؟
 curl -I http://YOUR_DOMAIN
@@ -176,15 +180,18 @@ sudo journalctl -u callyzer-api --since "1 hour ago"
 ## تحديث المشروع
 
 ```bash
-# 1. ابنِ النسخة الجديدة
+# 1. ابنِ النسخة الجديدة (ينتج deploy-dist/ محدّثاً)
 bash scripts/deploy-build.sh
 
-# 2. انسخ الملفات إلى السرفر
-rsync -av artifacts/api-server/dist/ user@YOUR_SERVER:/opt/callyzer/api-server/dist/
-rsync -av artifacts/callyzer-dashboard/dist/public/ user@YOUR_SERVER:/opt/callyzer/dashboard/
+# 2. انسخ الملفات المُحدَّثة إلى السرفر
+rsync -av --delete deploy-dist/api-server/ user@YOUR_SERVER:/opt/callyzer/api-server/
+rsync -av --delete deploy-dist/dashboard/  user@YOUR_SERVER:/opt/callyzer/dashboard/
 
 # 3. أعد تشغيل الخدمة
 ssh user@YOUR_SERVER "sudo systemctl restart callyzer-api"
+
+# 4. تحقق من أن كل شيء يعمل
+curl http://YOUR_DOMAIN/api/healthz
 ```
 
 ---
