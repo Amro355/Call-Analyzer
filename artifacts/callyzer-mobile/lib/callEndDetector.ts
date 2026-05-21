@@ -1,5 +1,5 @@
 import { AppState, Platform, type AppStateStatus } from "react-native";
-import { syncCallLog, getLatestCallInfo, checkNewCallers, NEW_CALLERS_ONLY_KEY } from "./callSync";
+import { syncCallLog, getLatestCallInfo, checkNewCallers, NEW_CALLERS_ONLY_KEY, SERVER_URL_KEY } from "./callSync";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   uploadLatestRecording,
@@ -15,12 +15,49 @@ import {
   startForegroundService,
   stopForegroundService,
   updateForegroundServiceStatus,
+  showNewCallerNotification,
 } from "../modules/foreground-service";
 
 export const CALL_MONITOR_ENABLED_KEY = "callyzer_call_monitor_enabled";
 
 let _cleanup: (() => void) | null = null;
 let _syncInProgress = false;
+
+const POLL_INTERVAL_MS = 8_000;
+const POLL_MAX_ATTEMPTS = 15; // ~2 minutes total
+
+async function pollAnalysisAndNotify(callId: string, phoneHint: string | null): Promise<void> {
+  const serverUrl = await AsyncStorage.getItem(SERVER_URL_KEY);
+  if (!serverUrl) return;
+
+  const baseUrl = serverUrl.replace(/\/$/, "");
+
+  for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
+    await new Promise<void>((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+
+    try {
+      const resp = await fetch(`${baseUrl}/api/analysis/by-call/${encodeURIComponent(callId)}`);
+      if (resp.ok) {
+        const data = (await resp.json()) as { summary?: string; phone?: string };
+        // Use local hint first, fall back to phone stored on the analysis row (extracted from filename)
+        const phone = phoneHint ?? data.phone ?? callId;
+        const summary = data.summary ?? "";
+        showNewCallerNotification(phone, summary || "انتهى التحليل");
+        updateForegroundServiceStatus("✓ متصل جديد — انتهى التحليل — يعمل");
+        return;
+      }
+      // 404 means not ready yet — keep polling
+    } catch (e) {
+      console.warn("[callEndDetector] poll attempt failed:", e);
+    }
+  }
+
+  // Timed out — fire notification with whatever phone we have
+  if (phoneHint) {
+    showNewCallerNotification(phoneHint, "انتهى التحليل");
+  }
+  updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
+}
 
 async function runPostCallSync(): Promise<void> {
   if (_syncInProgress) return;
@@ -65,10 +102,17 @@ async function runPostCallSync(): Promise<void> {
 
     // 6. Confirmed new caller by server → upload recording for Whisper/GPT analysis
     updateForegroundServiceStatus("متصل جديد — جارٍ رفع التسجيل للتحليل...");
+    const phone = latestCallInfo?.phone ?? null;
     const result = await uploadLatestRecording(latestCallId, true);
     if (result.success) {
       await persistLastUploadTime(Date.now());
-      updateForegroundServiceStatus("✓ تم رفع التسجيل للتحليل — يعمل");
+      updateForegroundServiceStatus("✓ تم رفع التسجيل — جارٍ التحليل...");
+      // Poll for analysis completion then fire heads-up notification
+      if (latestCallId && phone) {
+        pollAnalysisAndNotify(latestCallId, phone).catch((e) =>
+          console.warn("[callEndDetector] pollAnalysisAndNotify error:", e),
+        );
+      }
     } else if (result.error) {
       if (!result.error.includes("already") && !result.error.includes("لا توجد")) {
         await incrementFailedUploadCount();

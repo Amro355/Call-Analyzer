@@ -258,6 +258,23 @@ router.get("/analysis", (_req: Request, res: Response): void => {
   );
 });
 
+router.get("/analysis/by-call/:call_id", (req: Request, res: Response): void => {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM call_analysis WHERE call_id = ? ORDER BY created_at DESC LIMIT 1")
+    .get(req.params.call_id) as AnalysisRow | undefined;
+  if (!row) {
+    res.status(404).json({ error: "التحليل غير موجود بعد" });
+    return;
+  }
+  res.json({
+    ...row,
+    topics: safeParseJson(row.topics, []),
+    action_items: safeParseJson(row.action_items, []),
+    customer_evaluation: row.customer_evaluation ?? null,
+  });
+});
+
 router.get("/analysis/:id", (req: Request, res: Response): void => {
   const db = getDb();
   const row = db

@@ -4,7 +4,8 @@ import {
   type Call,
 } from "@workspace/api-client-react";
 import { Feather } from "@expo/vector-icons";
-import React, { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -55,11 +56,25 @@ export default function CallsScreen() {
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("INCOMING");
+  const [newCallersOnly, setNewCallersOnly] = useState(false);
   const [page, setPage] = useState(1);
+
+  // Apply "new callers" filter when opened via deep link from notification
+  const { first_only } = useLocalSearchParams<{ first_only?: string }>();
+  useEffect(() => {
+    if (first_only === "true") {
+      setNewCallersOnly(true);
+      setTypeFilter("");
+      setPage(1);
+    }
+  }, [first_only]);
 
   const params = {
     search: search || undefined,
-    type: (typeFilter || undefined) as "INCOMING" | "OUTGOING" | "MISSED" | "REJECTED" | undefined,
+    type: (!newCallersOnly && typeFilter
+      ? typeFilter
+      : undefined) as "INCOMING" | "OUTGOING" | "MISSED" | "REJECTED" | undefined,
+    first_only: newCallersOnly || undefined,
     page,
     limit: 30,
   };
@@ -112,6 +127,7 @@ export default function CallsScreen() {
       paddingHorizontal: 16,
       gap: 8,
       marginBottom: 12,
+      flexWrap: "wrap",
     },
     filterChip: {
       paddingHorizontal: 12,
@@ -206,7 +222,37 @@ export default function CallsScreen() {
       </View>
 
       <View style={s.filterRow}>
-        {TYPE_FILTERS.map((f) => (
+        {/* New callers filter */}
+        <TouchableOpacity
+          key="new"
+          onPress={() => {
+            setNewCallersOnly((v) => {
+              if (!v) setTypeFilter("");
+              return !v;
+            });
+            setPage(1);
+          }}
+          style={[
+            s.filterChip,
+            {
+              backgroundColor: newCallersOnly ? colors.primary : colors.card,
+              borderColor: newCallersOnly ? colors.primary : colors.border,
+            },
+          ]}
+          testID="filter-new"
+        >
+          <Text
+            style={[
+              s.filterChipText,
+              { color: newCallersOnly ? colors.primaryForeground : colors.foreground },
+            ]}
+          >
+            ✦ جديد
+          </Text>
+        </TouchableOpacity>
+
+        {/* Type filters — hidden when new callers filter is active */}
+        {!newCallersOnly && TYPE_FILTERS.map((f) => (
           <TouchableOpacity
             key={f.value}
             onPress={() => { setTypeFilter(f.value); setPage(1); }}

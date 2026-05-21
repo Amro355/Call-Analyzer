@@ -4,6 +4,7 @@ type NativeFgService = {
   start: () => void;
   stop: () => void;
   updateStatus: (text: string) => void;
+  showNewCallerNotification: (phone: string, summary: string) => void;
 };
 
 let _native: NativeFgService | null = null;
@@ -30,4 +31,8 @@ export function stopForegroundService(): void {
 
 export function updateForegroundServiceStatus(text: string): void {
   _native?.updateStatus(text);
+}
+
+export function showNewCallerNotification(phone: string, summary: string): void {
+  _native?.showNewCallerNotification(phone, summary);
 }
