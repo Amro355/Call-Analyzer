@@ -69,7 +69,10 @@ router.get("/calls", async (req, res): Promise<void> => {
               ca.transcription as analysis_transcript,
               ca.customer_evaluation as analysis_customer_evaluation
        FROM calls c
-       LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
+       LEFT JOIN (
+         SELECT * FROM call_analysis
+         WHERE id IN (SELECT MAX(id) FROM call_analysis GROUP BY call_id)
+       ) ca ON ca.call_id = c.call_id
        ${where} ORDER BY c.timestamp DESC LIMIT ? OFFSET ?`,
     )
     .all(...args, safeLimit, offset);

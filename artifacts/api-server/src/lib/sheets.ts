@@ -341,6 +341,8 @@ export async function appendCallsToSheet(calls: SheetRow[]): Promise<void> {
   });
 }
 
+const LEADS_HEADERS = ["وقت الاتصال", "رقم الهاتف", "الاسم", "نوع المكالمة", "الجهاز", "الحالة", "آخر تقييم"];
+
 async function ensureLeadsSheet(client: SheetsClient, sheetId: string): Promise<void> {
   const meta = await client.spreadsheets.get({ spreadsheetId: sheetId });
   const exists = meta.data.sheets?.some((s) => s.properties?.title === "عملاء محتملون");
@@ -353,8 +355,41 @@ async function ensureLeadsSheet(client: SheetsClient, sheetId: string): Promise<
       spreadsheetId: sheetId,
       range: "عملاء محتملون!A1",
       valueInputOption: "RAW",
-      requestBody: { values: [["وقت الاتصال", "رقم الهاتف", "الاسم", "نوع المكالمة", "الجهاز", "الحالة", "آخر تقييم"]] },
+      requestBody: { values: [LEADS_HEADERS] },
     });
+  } else {
+    // Migrate existing sheet — add missing "آخر تقييم" column G if absent
+    await migrateLeadsSheetHeaders(client, sheetId);
+  }
+}
+
+async function migrateLeadsSheetHeaders(client: SheetsClient, sheetId: string): Promise<void> {
+  try {
+    const resp = await client.spreadsheets.values.get({ spreadsheetId: sheetId, range: "عملاء محتملون!1:1" });
+    const existing: string[] = (resp.data.values?.[0] ?? []) as string[];
+
+    const missing: Array<{ col: number; header: string }> = [];
+    LEADS_HEADERS.forEach((h, i) => {
+      if (existing[i] !== h) missing.push({ col: i, header: h });
+    });
+    if (missing.length === 0) return;
+
+    const metaResp = await client.spreadsheets.get({ spreadsheetId: sheetId });
+    const leadsSheet = metaResp.data.sheets?.find((s) => s.properties?.title === "عملاء محتملون");
+    const sheetGid = leadsSheet?.properties?.sheetId ?? 0;
+
+    const requests = missing.map(({ col, header }) => ({
+      updateCells: {
+        range: { sheetId: sheetGid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: col, endColumnIndex: col + 1 },
+        rows: [{ values: [{ userEnteredValue: { stringValue: header } }] }],
+        fields: "userEnteredValue",
+      },
+    }));
+
+    await client.spreadsheets.batchUpdate({ spreadsheetId: sheetId, requestBody: { requests } });
+    logger.info({ migrated: missing.map((m) => m.header) }, "Migrated عملاء محتملون sheet headers");
+  } catch (err) {
+    logger.warn({ err }, "migrateLeadsSheetHeaders failed (non-critical)");
   }
 }
 

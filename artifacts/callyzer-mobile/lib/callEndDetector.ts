@@ -2,7 +2,6 @@ import { AppState, Platform, type AppStateStatus } from "react-native";
 import { syncCallLog } from "./callSync";
 import {
   uploadLatestRecording,
-  isAutoscanEnabled,
   persistLastUploadTime,
   incrementFailedUploadCount,
 } from "./recordingsWatcher";
@@ -11,6 +10,11 @@ import {
   isNativePhoneStateAvailable,
   type PhoneCallState,
 } from "../modules/phone-state";
+import {
+  startForegroundService,
+  stopForegroundService,
+  updateForegroundServiceStatus,
+} from "../modules/foreground-service";
 
 export const CALL_MONITOR_ENABLED_KEY = "callyzer_call_monitor_enabled";
 
@@ -21,6 +25,9 @@ async function runPostCallSync(): Promise<void> {
   if (_syncInProgress) return;
   _syncInProgress = true;
   try {
+    // Notify user via foreground service notification that analysis is starting
+    updateForegroundServiceStatus("جارٍ تحليل المكالمة...");
+
     // 1. Sync call log — always runs when monitoring is enabled
     const syncResult = await syncCallLog();
     const latestCallId = syncResult.latestCallId;
@@ -29,16 +36,21 @@ async function runPostCallSync(): Promise<void> {
     const result = await uploadLatestRecording(latestCallId);
     if (result.success) {
       await persistLastUploadTime(Date.now());
+      updateForegroundServiceStatus("✓ تم رفع التسجيل للتحليل — يعمل");
     } else if (result.error) {
       // Only count as failure if there was an actual error (not "already uploaded")
       if (!result.error.includes("already") && !result.error.includes("لا توجد")) {
         await incrementFailedUploadCount();
+        updateForegroundServiceStatus("⚠ فشل الرفع — يعمل");
+      } else {
+        updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
       }
       console.warn("[callEndDetector] upload result:", result.error);
     }
   } catch (err) {
     console.warn("[callEndDetector] post-call sync error:", err);
     await incrementFailedUploadCount();
+    updateForegroundServiceStatus("⚠ خطأ في المعالجة — يعمل");
   } finally {
     _syncInProgress = false;
   }
@@ -93,6 +105,9 @@ export function startCallEndMonitoring(): () => void {
     _cleanup = null;
   }
 
+  // Start Android foreground service for persistent background monitoring
+  startForegroundService();
+
   // Prefer native phone-state events on Android; fall back to AppState heuristic
   if (Platform.OS === "android" && isNativePhoneStateAvailable) {
     _cleanup = startNativeDetection();
@@ -103,12 +118,14 @@ export function startCallEndMonitoring(): () => void {
   return () => {
     _cleanup?.();
     _cleanup = null;
+    stopForegroundService();
   };
 }
 
 export function stopCallEndMonitoring(): void {
   _cleanup?.();
   _cleanup = null;
+  stopForegroundService();
 }
 
 export function isCallEndMonitoringActive(): boolean {

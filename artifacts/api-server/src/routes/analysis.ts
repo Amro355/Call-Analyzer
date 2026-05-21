@@ -115,9 +115,22 @@ async function processAnalysis(
       summary = analysisResp.choices[0]?.message?.content ?? "";
     }
 
+    // INSERT OR REPLACE ensures one analysis row per call_id (unique index on call_id)
+    // For non-call uploads (call_id = null) multiple rows are allowed
     db.prepare(`
       INSERT INTO call_analysis (phone, call_id, filename, transcription, summary, sentiment, topics, action_items, language, customer_evaluation)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(call_id) DO UPDATE SET
+        phone = excluded.phone,
+        filename = excluded.filename,
+        transcription = excluded.transcription,
+        summary = excluded.summary,
+        sentiment = excluded.sentiment,
+        topics = excluded.topics,
+        action_items = excluded.action_items,
+        language = excluded.language,
+        customer_evaluation = excluded.customer_evaluation,
+        created_at = datetime('now')
     `).run(
       phone, call_id, filename, transcription, summary, sentiment,
       JSON.stringify(topics), JSON.stringify(action_items), language, customer_evaluation,
