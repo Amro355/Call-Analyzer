@@ -188,6 +188,7 @@ export default function HomeScreen() {
                 onPress={() => setPeriod(p.key)}
                 testID={`period-${p.key}`}
                 style={{
+                  flexShrink: 0,
                   paddingHorizontal: 12,
                   paddingVertical: 5,
                   borderRadius: 20,
