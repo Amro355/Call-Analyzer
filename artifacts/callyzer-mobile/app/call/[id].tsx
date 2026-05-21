@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -86,18 +86,46 @@ function Section({
   );
 }
 
+const MAX_POLLING_ATTEMPTS = 6;
+const POLLING_INTERVAL_MS = 5000;
+
 export default function CallDetailScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
 
-  const { data, isLoading, isError, error } = useQuery<Analysis>({
+  const retryCountRef = useRef(0);
+  const [isPolling, setIsPolling] = useState(false);
+
+  const { data, isLoading, isError, error, refetch } = useQuery<Analysis>({
     queryKey: ["analysis-by-call", id],
     queryFn: () => customFetch<Analysis>(`/api/analysis/by-call/${id}`),
     enabled: !!id,
-    retry: 1,
+    retry: false,
   });
+
+  const is404 = isError && (error as { status?: number })?.status === 404;
+
+  useEffect(() => {
+    retryCountRef.current = 0;
+    setIsPolling(false);
+  }, [id]);
+
+  useEffect(() => {
+    if (!is404 || retryCountRef.current >= MAX_POLLING_ATTEMPTS) {
+      setIsPolling(false);
+      return;
+    }
+    setIsPolling(true);
+    const timer = setTimeout(() => {
+      retryCountRef.current += 1;
+      refetch();
+    }, POLLING_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [is404, error, refetch]);
+
+  const showProcessing = is404 && isPolling;
 
   const s = StyleSheet.create({
     container: {
@@ -189,16 +217,18 @@ export default function CallDetailScreen() {
         <Text style={s.headerTitle}>تفاصيل التحليل</Text>
       </View>
 
-      {isLoading ? (
+      {isLoading || showProcessing ? (
         <View style={s.centered}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={s.mutedText}>جارٍ تحميل التحليل...</Text>
+          <Text style={s.mutedText}>
+            {showProcessing ? "التحليل قيد المعالجة..." : "جارٍ تحميل التحليل..."}
+          </Text>
         </View>
       ) : isError ? (
         <View style={s.centered}>
           <Feather name="alert-circle" size={40} color={colors.mutedForeground} />
           <Text style={s.errorText}>
-            {(error as { status?: number })?.status === 404
+            {is404
               ? "لا يوجد تحليل لهذه المكالمة بعد.\nيمكنك رفع الملف الصوتي من شاشة الإعداد."
               : "تعذّر تحميل التحليل. تحقق من الاتصال وحاول مجدداً."}
           </Text>
