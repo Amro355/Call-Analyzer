@@ -49,7 +49,31 @@ async function uploadRecording(formData: FormData): Promise<AnalysisResult> {
     const err = await res.json().catch(() => ({ error: "فشل الرفع" }));
     throw new Error(err.error ?? "فشل الرفع");
   }
-  return res.json();
+
+  const body = await res.json();
+
+  // 202 = async processing — poll until the result appears
+  if (res.status === 202) {
+    const filename: string = body.filename;
+    const call_id: string | null = body.call_id ?? null;
+    const deadline = Date.now() + 120_000; // 2-minute timeout
+
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const listRes = await fetch("/api/analysis");
+      if (!listRes.ok) continue;
+      const list: AnalysisResult[] = await listRes.json();
+      const found = list.find(
+        (r) =>
+          (call_id && r.call_id === call_id) ||
+          r.filename === filename,
+      );
+      if (found) return found;
+    }
+    throw new Error("انتهت مهلة التحليل — جرب مجدداً أو تحقق من سجل التحليلات");
+  }
+
+  return body as AnalysisResult;
 }
 
 const EVAL_CONFIG: Record<string, { label: string; color: string }> = {
