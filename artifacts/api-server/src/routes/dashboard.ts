@@ -51,13 +51,23 @@ router.get("/dashboard", async (req, res): Promise<void> => {
       .get() as { count: number }
   ).count;
 
-  // New callers today
+  // New callers today (since midnight)
   const newCallersToday = (
     db
       .prepare(
         "SELECT COUNT(*) as count FROM calls WHERE is_first_call = 1 AND timestamp >= ?",
       )
       .get(todayStr) as { count: number }
+  ).count;
+
+  // New callers in the last 24 hours (rolling window)
+  const last24hStr = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const newCallersLast24h = (
+    db
+      .prepare(
+        "SELECT COUNT(*) as count FROM calls WHERE is_first_call = 1 AND timestamp >= ?",
+      )
+      .get(last24hStr) as { count: number }
   ).count;
 
   // Average call duration (non-missed, non-rejected)
@@ -148,6 +158,7 @@ router.get("/dashboard", async (req, res): Promise<void> => {
       missedCallsToday,
       missedCallsTotal,
       newCallersToday,
+      newCallersLast24h,
       avgDuration,
       newCallersList,
       recentCalls,

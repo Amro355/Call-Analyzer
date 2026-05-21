@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { getDb } from "../lib/database";
-import { SyncCallsBody, SyncCallsResponse, SyncContactsBody, SyncContactsResponse } from "@workspace/api-zod";
+import { SyncCallsBody, SyncCallsResponse, SyncContactsBody, SyncContactsResponse, CheckNewCallersBody, CheckNewCallersResponse } from "@workspace/api-zod";
 import { appendCallsToSheet, appendLeadsToSheet } from "../lib/sheets";
 
 const router: IRouter = Router();
@@ -134,6 +134,26 @@ router.post("/sync", async (req, res): Promise<void> => {
   res.json(
     SyncCallsResponse.parse({ synced, firstCallers, skipped, newCallerCallIds }),
   );
+});
+
+router.post("/sync/check-new", async (req, res): Promise<void> => {
+  const parsed = CheckNewCallersBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "phones array required" });
+    return;
+  }
+
+  const { phones } = parsed.data;
+  const db = getDb();
+
+  const newPhones = phones.filter((phone) => {
+    const contact = db
+      .prepare("SELECT id FROM contacts WHERE phone = ?")
+      .get(phone);
+    return !contact;
+  });
+
+  res.json(CheckNewCallersResponse.parse({ newPhones }));
 });
 
 router.post("/sync/contacts", async (req, res): Promise<void> => {

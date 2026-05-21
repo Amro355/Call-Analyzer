@@ -39,7 +39,15 @@ export const SyncCallsResponse = zod.object({
   synced: zod.number(),
   firstCallers: zod.number(),
   skipped: zod.number(),
-  newCallerCallIds: zod.array(zod.string()).optional(),
+  newCallerCallIds: zod.array(zod.string()),
+});
+
+export const CheckNewCallersBody = zod.object({
+  phones: zod.array(zod.string()),
+});
+
+export const CheckNewCallersResponse = zod.object({
+  newPhones: zod.array(zod.string()),
 });
 
 /**
@@ -68,6 +76,7 @@ export const GetDashboardResponse = zod.object({
   missedCallsToday: zod.number(),
   missedCallsTotal: zod.number(),
   newCallersToday: zod.number(),
+  newCallersLast24h: zod.number(),
   avgDuration: zod.number(),
   newCallersList: zod.array(
     zod.object({

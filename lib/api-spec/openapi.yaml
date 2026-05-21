@@ -56,6 +56,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/SyncResponse"
 
+  /sync/check-new:
+    post:
+      operationId: checkNewCallers
+      tags: [sync]
+      summary: Check which phone numbers are first-time callers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckNewCallersRequest"
+      responses:
+        "200":
+          description: List of new phone numbers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckNewCallersResponse"
+
   /sync/contacts:
     post:
       operationId: syncContacts
@@ -375,10 +394,35 @@ components:
           type: integer
         skipped:
           type: integer
+        newCallerCallIds:
+          type: array
+          items:
+            type: string
       required:
         - synced
         - firstCallers
         - skipped
+        - newCallerCallIds
+
+    CheckNewCallersRequest:
+      type: object
+      properties:
+        phones:
+          type: array
+          items:
+            type: string
+      required:
+        - phones
+
+    CheckNewCallersResponse:
+      type: object
+      properties:
+        newPhones:
+          type: array
+          items:
+            type: string
+      required:
+        - newPhones
 
     SyncContactItem:
       type: object
@@ -594,6 +638,8 @@ components:
           type: integer
         newCallersToday:
           type: integer
+        newCallersLast24h:
+          type: integer
         avgDuration:
           type: number
         newCallersList:
@@ -616,6 +662,7 @@ components:
         - missedCallsToday
         - missedCallsTotal
         - newCallersToday
+        - newCallersLast24h
         - avgDuration
         - newCallersList
         - recentCalls

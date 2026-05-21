@@ -1,5 +1,5 @@
 import { AppState, Platform, type AppStateStatus } from "react-native";
-import { syncCallLog, NEW_CALLERS_ONLY_KEY } from "./callSync";
+import { syncCallLog, getLatestCallInfo, checkNewCallers, NEW_CALLERS_ONLY_KEY } from "./callSync";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   uploadLatestRecording,
@@ -26,36 +26,43 @@ async function runPostCallSync(): Promise<void> {
   if (_syncInProgress) return;
   _syncInProgress = true;
   try {
-    // Notify user via foreground service notification that analysis is starting
-    updateForegroundServiceStatus("جارٍ مزامنة المكالمة...");
+    updateForegroundServiceStatus("جارٍ فحص المتصل...");
 
-    // Read "new callers only" setting (default: true)
+    // 1. Read "new callers only" setting (default: true)
     const newCallersOnlyVal = await AsyncStorage.getItem(NEW_CALLERS_ONLY_KEY);
     const newCallersOnly = newCallersOnlyVal === null ? true : newCallersOnlyVal === "true";
 
-    // 1. Sync call log — always runs; server returns newCallerCallIds
-    const syncResult = await syncCallLog();
-    const latestCallId = syncResult.latestCallId;
-    const newCallerCallIds = syncResult.newCallerCallIds ?? [];
+    // 2. Read latest call info locally (no server round-trip yet)
+    const latestCallInfo = await getLatestCallInfo();
 
-    // 2. Gate recording upload on caller type
-    const isNewCaller = latestCallId ? newCallerCallIds.includes(latestCallId) : false;
-    const shouldUpload = !newCallersOnly || isNewCaller;
+    // 3. Ask server if this phone is a first-time caller
+    let isNewCaller = true; // safe default: assume new so we never silently skip a real new caller
+    if (latestCallInfo) {
+      const { newPhones } = await checkNewCallers([latestCallInfo.phone]);
+      isNewCaller = newPhones.includes(latestCallInfo.phone);
+    }
 
-    if (!shouldUpload) {
-      // Known caller — skip recording upload
+    // 4. Apply mode logic
+    if (newCallersOnly && !isNewCaller) {
+      // Known caller in "new callers only" mode — skip call log upload AND recording entirely
       updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
       return;
     }
 
-    if (isNewCaller) {
-      updateForegroundServiceStatus("متصل جديد — جارٍ رفع التسجيل للتحليل...");
-    } else {
-      updateForegroundServiceStatus("جارٍ رفع التسجيل للتحليل...");
+    // 5. Sync call log to server (new caller always; known caller only in "all calls" mode)
+    updateForegroundServiceStatus("جارٍ مزامنة سجل المكالمة...");
+    const syncResult = await syncCallLog();
+
+    if (!isNewCaller) {
+      // "All calls" mode + known caller — call log synced, skip recording upload
+      updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
+      return;
     }
 
-    // 3. Upload latest recording for new callers (or all when mode is off)
-    const result = await uploadLatestRecording(latestCallId, newCallersOnly);
+    // 6. New caller → upload recording for Whisper/GPT analysis
+    const latestCallId = syncResult.latestCallId ?? latestCallInfo?.call_id;
+    updateForegroundServiceStatus("متصل جديد — جارٍ رفع التسجيل للتحليل...");
+    const result = await uploadLatestRecording(latestCallId, true);
     if (result.success) {
       await persistLastUploadTime(Date.now());
       updateForegroundServiceStatus("✓ تم رفع التسجيل للتحليل — يعمل");

@@ -82,6 +82,7 @@ export default function SettingsScreen() {
   const [failedUploads, setFailedUploads] = useState(0);
   const [newCallersOnly, setNewCallersOnly] = useState(true);
   const [lastContactSync, setLastContactSync] = useState<string | null>(null);
+  const [newCallersLast24h, setNewCallersLast24h] = useState<number | null>(null);
 
   useEffect(() => {
     async function loadState() {
@@ -117,6 +118,18 @@ export default function SettingsScreen() {
       setFailedUploads(failedCount);
       setNewCallersOnly(newCallersOnlyVal === null ? true : newCallersOnlyVal === "true");
       if (lastContactSyncTs) setLastContactSync(new Date(parseInt(lastContactSyncTs)).toLocaleString("ar"));
+
+      // Fetch new callers last 24h counter from server
+      const storedUrl = await AsyncStorage.getItem(SERVER_URL_KEY);
+      if (storedUrl) {
+        try {
+          const axios = (await import("axios")).default;
+          const dashRes = await axios.get(`${storedUrl.replace(/\/$/, "")}/api/dashboard`, { timeout: 5000 });
+          setNewCallersLast24h((dashRes.data as { newCallersLast24h?: number }).newCallersLast24h ?? null);
+        } catch {
+          // ignore — counter stays null (hidden)
+        }
+      }
     }
     loadState();
   }, []);
@@ -569,6 +582,12 @@ export default function SettingsScreen() {
             testID="new-callers-only-switch"
           />
         </View>
+        {newCallersLast24h !== null && (
+          <View style={[s.row, { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border }]}>
+            <Text style={s.rowSub}>متصلون جدد (آخر 24 ساعة)</Text>
+            <Text style={[s.rowLabel, { color: colors.primary }]}>{newCallersLast24h}</Text>
+          </View>
+        )}
         {newCallersOnly && (
           <View style={[s.infoBox, { marginTop: 10 }]}>
             <Feather name="info" size={13} color={colors.accentForeground} />

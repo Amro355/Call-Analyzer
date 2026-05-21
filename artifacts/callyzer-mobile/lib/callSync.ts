@@ -59,6 +59,58 @@ export type SyncResult = {
   newCallerCallIds?: string[];
 };
 
+/**
+ * Read the most recent call from expo-call-log (last 30 min) without syncing to server.
+ * Returns null if permission denied, no calls found, or native module unavailable.
+ */
+export async function getLatestCallInfo(): Promise<{ phone: string; call_id: string; timestamp: string } | null> {
+  const hasPermission = await requestCallLogPermission();
+  if (!hasPermission) return null;
+  try {
+    const CallLog = (await import("expo-call-log")).default;
+    const sinceMs = Date.now() - 30 * 60 * 1000;
+    const rawCalls = await CallLog.load(5, { minTimestamp: sinceMs });
+    if (rawCalls.length === 0) return null;
+    const sorted = [...rawCalls].sort(
+      (a, b) => parseInt(b.timestamp) - parseInt(a.timestamp),
+    );
+    const latest = sorted[0];
+    const ts = parseInt(latest.timestamp);
+    const deviceId = getDeviceId();
+    const call_id = `${deviceId}_${ts}_${latest.phoneNumber.replace(/\D/g, "").slice(-8)}`;
+    return {
+      phone: latest.phoneNumber || "+0000000000",
+      call_id,
+      timestamp: new Date(ts).toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ask the server which of the given phone numbers are first-time callers
+ * (not present in the contacts table). Falls back to treating all as new on error.
+ */
+export async function checkNewCallers(
+  phones: string[],
+): Promise<{ newPhones: string[] }> {
+  if (phones.length === 0) return { newPhones: [] };
+  const serverUrl = await AsyncStorage.getItem(SERVER_URL_KEY);
+  if (!serverUrl) return { newPhones: phones };
+  try {
+    const response = await axios.post(
+      `${serverUrl.replace(/\/$/, "")}/api/sync/check-new`,
+      { phones },
+      { timeout: 5000 },
+    );
+    return response.data as { newPhones: string[] };
+  } catch {
+    // On network error treat all as new so we never silently miss a new caller
+    return { newPhones: phones };
+  }
+}
+
 export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult> {
   const [serverUrl, deviceName, ownerName, lastSyncTs] = await Promise.all([
     AsyncStorage.getItem(SERVER_URL_KEY),
