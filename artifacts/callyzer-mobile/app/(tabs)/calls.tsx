@@ -60,15 +60,24 @@ export default function CallsScreen() {
   const [newCallersOnly, setNewCallersOnly] = useState(false);
   const [page, setPage] = useState(1);
 
-  // Apply "new callers" filter when opened via deep link from notification
-  const { first_only } = useLocalSearchParams<{ first_only?: string }>();
+  const [dateFrom, setDateFrom] = useState<string | undefined>(undefined);
+  const [dateTo, setDateTo] = useState<string | undefined>(undefined);
+
+  // Apply filters when opened via deep link (e.g. from dashboard card)
+  const { first_only, date_from, date_to } = useLocalSearchParams<{
+    first_only?: string;
+    date_from?: string;
+    date_to?: string;
+  }>();
   useEffect(() => {
     if (first_only === "true") {
       setNewCallersOnly(true);
       setTypeFilter("");
       setPage(1);
     }
-  }, [first_only]);
+    if (date_from) setDateFrom(date_from);
+    if (date_to) setDateTo(date_to);
+  }, [first_only, date_from, date_to]);
 
   const params = {
     search: search || undefined,
@@ -76,6 +85,8 @@ export default function CallsScreen() {
       ? typeFilter
       : undefined) as "INCOMING" | "OUTGOING" | "MISSED" | "REJECTED" | undefined,
     first_only: newCallersOnly || undefined,
+    date_from: dateFrom,
+    date_to: dateTo,
     page,
     limit: 30,
   };
@@ -228,6 +239,23 @@ export default function CallsScreen() {
       </View>
 
       <View style={s.filterRow}>
+        {/* Active date range chip */}
+        {(dateFrom || dateTo) && (
+          <TouchableOpacity
+            onPress={() => { setDateFrom(undefined); setDateTo(undefined); setPage(1); }}
+            style={[s.filterChip, { backgroundColor: colors.primary + "18", borderColor: colors.primary, flexDirection: "row", alignItems: "center", gap: 4 }]}
+            testID="filter-date-range"
+          >
+            <Feather name="calendar" size={11} color={colors.primary} />
+            <Text style={[s.filterChipText, { color: colors.primary }]}>
+              {dateFrom ? dateFrom.slice(0, 10) : ""}
+              {dateFrom && dateTo ? " → " : ""}
+              {dateTo ? dateTo.slice(0, 10) : ""}
+            </Text>
+            <Feather name="x" size={11} color={colors.primary} />
+          </TouchableOpacity>
+        )}
+
         {/* New callers filter */}
         <TouchableOpacity
           key="new"
