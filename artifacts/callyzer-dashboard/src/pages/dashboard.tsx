@@ -1,5 +1,5 @@
 import { Layout } from "@/components/Layout";
-import { useGetDashboard, useExportToSheets, useGetSheetsStatus } from "@workspace/api-client-react";
+import { useGetDashboard, useExportToSheets, useGetSheetsStatus, getGetSheetsStatusQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -64,7 +64,7 @@ export default function DashboardPage() {
   const handleExportSheets = () => {
     exportToSheets.mutate(undefined, {
       onSuccess: (res) => {
-        queryClient.invalidateQueries({ queryKey: ["/api/export/sheets-status"] });
+        queryClient.invalidateQueries({ queryKey: getGetSheetsStatusQueryKey() });
         if (res.spreadsheetUrl) {
           toast({
             title: "تم التصدير",
@@ -195,14 +195,18 @@ export default function DashboardPage() {
           <div className="lg:col-span-2 bg-card border border-card-border rounded-xl p-5 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-semibold text-sm">اتجاه المكالمات (7 أيام)</h3>
-              <div className="flex items-center gap-2">
-                {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl && (
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl ? (
                   <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                     <CheckCircle2 size={12} />
                     تصدير تلقائي مفعّل
                   </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    لم يُنشأ الجدول بعد — اضغط تصدير
+                  </span>
                 )}
-                {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl ? (
+                {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl && (
                   <a
                     href={sheetsStatus.spreadsheetUrl}
                     target="_blank"
@@ -214,17 +218,16 @@ export default function DashboardPage() {
                     فتح Google Sheet
                     <ExternalLink size={11} />
                   </a>
-                ) : (
-                  <button
-                    data-testid="export-sheets-btn"
-                    onClick={handleExportSheets}
-                    disabled={exportToSheets.isPending}
-                    className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
-                  >
-                    <Sheet size={13} />
-                    {exportToSheets.isPending ? "جارٍ التصدير..." : "تصدير إلى Google Sheets"}
-                  </button>
                 )}
+                <button
+                  data-testid="export-sheets-btn"
+                  onClick={handleExportSheets}
+                  disabled={exportToSheets.isPending}
+                  className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
+                >
+                  <Sheet size={13} />
+                  {exportToSheets.isPending ? "جارٍ التصدير..." : "تصدير إلى Google Sheets"}
+                </button>
               </div>
             </div>
             <div style={{ height: 200 }}>
