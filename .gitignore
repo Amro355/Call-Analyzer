@@ -52,3 +52,7 @@ Thumbs.db
 *.db
 *.db-wal
 *.db-shm
+
+# SQLite runtime files
+artifacts/calls.db-shm
+artifacts/calls.db-wal
