@@ -169,7 +169,7 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
   return result;
 }
 
-export async function uploadLatestRecording(callId?: string): Promise<{ success: boolean; error?: string }> {
+export async function uploadLatestRecording(callId?: string, newCallersOnly?: boolean): Promise<{ success: boolean; error?: string }> {
   if (Platform.OS !== "android") return { success: false, error: "متاح على Android فقط" };
 
   const folderUri = await getStoredRecordingsFolder();
@@ -227,8 +227,12 @@ export async function uploadLatestRecording(callId?: string): Promise<{ success:
     if (phone) formData.append("phone", phone);
     if (callId) formData.append("call_id", callId);
 
+    const headers: Record<string, string> = {};
+    if (newCallersOnly) headers["X-New-Callers-Only"] = "true";
+
     const resp = await fetch(`${serverUrl.replace(/\/$/, "")}/api/analysis/upload`, {
       method: "POST",
+      headers,
       body: formData,
     });
 

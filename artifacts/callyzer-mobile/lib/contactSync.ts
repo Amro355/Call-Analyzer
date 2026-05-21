@@ -2,6 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import { SERVER_URL_KEY } from "./callSync";
 
+export const LAST_CONTACT_SYNC_KEY = "callyzer_last_contact_sync_ts";
+
 export type ContactSyncResult = {
   imported: number;
   total: number;
@@ -59,5 +61,6 @@ export async function syncDeviceContacts(): Promise<ContactSyncResult> {
     totalImported += res.data?.imported ?? 0;
   }
 
+  await AsyncStorage.setItem(LAST_CONTACT_SYNC_KEY, String(Date.now()));
   return { imported: totalImported, total: pairs.length };
 }

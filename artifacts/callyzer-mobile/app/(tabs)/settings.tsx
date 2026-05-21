@@ -18,8 +18,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 
 import { useColors } from "@/hooks/useColors";
-import { syncCallLog, LAST_SYNC_TS_KEY, SERVER_URL_KEY } from "../../lib/callSync";
-import { syncDeviceContacts } from "../../lib/contactSync";
+import { syncCallLog, LAST_SYNC_TS_KEY, SERVER_URL_KEY, NEW_CALLERS_ONLY_KEY } from "../../lib/callSync";
+import { syncDeviceContacts, LAST_CONTACT_SYNC_KEY } from "../../lib/contactSync";
 import {
   registerBackgroundSync,
   unregisterBackgroundSync,
@@ -80,6 +80,8 @@ export default function SettingsScreen() {
   const [monitorEnabled, setMonitorEnabled] = useState(false);
   const [lastUploadTime, setLastUploadTime] = useState<string | null>(null);
   const [failedUploads, setFailedUploads] = useState(0);
+  const [newCallersOnly, setNewCallersOnly] = useState(true);
+  const [lastContactSync, setLastContactSync] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadState() {
@@ -105,15 +107,25 @@ export default function SettingsScreen() {
       // Load call monitoring telemetry
       const monitorOn = await AsyncStorage.getItem(CALL_MONITOR_ENABLED_KEY);
       setMonitorEnabled(monitorOn === "true" || isCallEndMonitoringActive());
-      const [lastUpTs, failedCount] = await Promise.all([
+      const [lastUpTs, failedCount, newCallersOnlyVal, lastContactSyncTs] = await Promise.all([
         getLastUploadTime(),
         getFailedUploadCount(),
+        AsyncStorage.getItem(NEW_CALLERS_ONLY_KEY),
+        AsyncStorage.getItem(LAST_CONTACT_SYNC_KEY),
       ]);
       if (lastUpTs) setLastUploadTime(new Date(lastUpTs).toLocaleString("ar"));
       setFailedUploads(failedCount);
+      setNewCallersOnly(newCallersOnlyVal === null ? true : newCallersOnlyVal === "true");
+      if (lastContactSyncTs) setLastContactSync(new Date(parseInt(lastContactSyncTs)).toLocaleString("ar"));
     }
     loadState();
   }, []);
+
+  async function toggleNewCallersOnly(value: boolean) {
+    await AsyncStorage.setItem(NEW_CALLERS_ONLY_KEY, value ? "true" : "false");
+    setNewCallersOnly(value);
+    showMsg(value ? "✓ وضع المتصلين الجدد فقط مفعّل" : "وضع كل المكالمات مفعّل");
+  }
 
   async function toggleMonitoring(value: boolean) {
     await AsyncStorage.setItem(CALL_MONITOR_ENABLED_KEY, value ? "true" : "false");
@@ -454,6 +466,17 @@ export default function SettingsScreen() {
     topicText: { fontSize: 12, color: colors.primary, fontWeight: "500" as const },
     cardTitle: { fontSize: 14, fontWeight: "600" as const, color: colors.foreground, marginBottom: 4 },
     cardSub: { fontSize: 12, color: colors.mutedForeground, marginBottom: 8, lineHeight: 18 },
+    infoBox: {
+      backgroundColor: colors.accent,
+      borderRadius: colors.radius,
+      padding: 10,
+      flexDirection: "row" as const,
+      gap: 8,
+      alignItems: "flex-start" as const,
+      borderWidth: 1,
+      borderColor: colors.primary + "20",
+    },
+    infoText: { fontSize: 12, color: colors.accentForeground, flex: 1, lineHeight: 18 },
   });
 
   return (
@@ -523,6 +546,39 @@ export default function SettingsScreen() {
         )}
       </View>
 
+      {/* New callers only filter */}
+      <Text style={s.section}>فلتر المتصلين</Text>
+      <View style={s.card}>
+        <View style={s.row}>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Feather name="user-check" size={15} color={newCallersOnly ? colors.primary : colors.mutedForeground} />
+              <Text style={s.rowLabel}>متصلون جدد فقط</Text>
+            </View>
+            <Text style={s.rowSub}>
+              {newCallersOnly
+                ? "يرفع ويحلّل فقط مكالمات الأرقام الجديدة غير المحفوظة وغير المعروفة"
+                : "يرفع ويحلّل جميع المكالمات بغض النظر عن الرقم"}
+            </Text>
+          </View>
+          <Switch
+            value={newCallersOnly}
+            onValueChange={toggleNewCallersOnly}
+            trackColor={{ false: colors.muted, true: colors.primary }}
+            thumbColor={newCallersOnly ? colors.primaryForeground : colors.mutedForeground}
+            testID="new-callers-only-switch"
+          />
+        </View>
+        {newCallersOnly && (
+          <View style={[s.infoBox, { marginTop: 10 }]}>
+            <Feather name="info" size={13} color={colors.accentForeground} />
+            <Text style={[s.infoText, { fontSize: 11 }]}>
+              تأكّد من مزامنة جهات الاتصال أولاً حتى لا يُحسب رقم محفوظ كـ"جديد" بالخطأ.
+            </Text>
+          </View>
+        )}
+      </View>
+
       <Text style={s.section}>المزامنة اليدوية</Text>
       <View style={s.card}>
         {lastManualSync && (
@@ -558,8 +614,13 @@ export default function SettingsScreen() {
           <View style={{ flex: 1 }}>
             <Text style={s.rowLabel}>مزامنة دفتر العناوين</Text>
             <Text style={s.rowSub}>
-              يرفع أسماء جهات اتصالك إلى الخادم حتى تظهر المكالمات القادمة بأسماء معروفة
+              يرفع أسماء جهات اتصالك إلى الخادم حتى يُمَيَّز المتصل الجديد من المعروف
             </Text>
+            {lastContactSync && (
+              <Text style={[s.rowSub, { marginTop: 2, fontStyle: "italic" as const }]}>
+                آخر مزامنة: {lastContactSync}
+              </Text>
+            )}
           </View>
         </View>
         {contactsSyncMsg !== "" && (

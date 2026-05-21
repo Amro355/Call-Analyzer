@@ -39,6 +39,7 @@ export const SyncCallsResponse = zod.object({
   synced: zod.number(),
   firstCallers: zod.number(),
   skipped: zod.number(),
+  newCallerCallIds: zod.array(zod.string()).optional(),
 });
 
 /**

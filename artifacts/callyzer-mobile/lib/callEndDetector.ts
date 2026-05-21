@@ -1,5 +1,6 @@
 import { AppState, Platform, type AppStateStatus } from "react-native";
-import { syncCallLog } from "./callSync";
+import { syncCallLog, NEW_CALLERS_ONLY_KEY } from "./callSync";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   uploadLatestRecording,
   persistLastUploadTime,
@@ -26,19 +27,39 @@ async function runPostCallSync(): Promise<void> {
   _syncInProgress = true;
   try {
     // Notify user via foreground service notification that analysis is starting
-    updateForegroundServiceStatus("جارٍ تحليل المكالمة...");
+    updateForegroundServiceStatus("جارٍ مزامنة المكالمة...");
 
-    // 1. Sync call log — always runs when monitoring is enabled
+    // Read "new callers only" setting (default: true)
+    const newCallersOnlyVal = await AsyncStorage.getItem(NEW_CALLERS_ONLY_KEY);
+    const newCallersOnly = newCallersOnlyVal === null ? true : newCallersOnlyVal === "true";
+
+    // 1. Sync call log — always runs; server returns newCallerCallIds
     const syncResult = await syncCallLog();
     const latestCallId = syncResult.latestCallId;
+    const newCallerCallIds = syncResult.newCallerCallIds ?? [];
 
-    // 2. Upload latest recording — always runs (autoscan is for periodic batch, not real-time)
-    const result = await uploadLatestRecording(latestCallId);
+    // 2. Gate recording upload on caller type
+    const isNewCaller = latestCallId ? newCallerCallIds.includes(latestCallId) : false;
+    const shouldUpload = !newCallersOnly || isNewCaller;
+
+    if (!shouldUpload) {
+      // Known caller — skip recording upload
+      updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
+      return;
+    }
+
+    if (isNewCaller) {
+      updateForegroundServiceStatus("متصل جديد — جارٍ رفع التسجيل للتحليل...");
+    } else {
+      updateForegroundServiceStatus("جارٍ رفع التسجيل للتحليل...");
+    }
+
+    // 3. Upload latest recording for new callers (or all when mode is off)
+    const result = await uploadLatestRecording(latestCallId, newCallersOnly);
     if (result.success) {
       await persistLastUploadTime(Date.now());
       updateForegroundServiceStatus("✓ تم رفع التسجيل للتحليل — يعمل");
     } else if (result.error) {
-      // Only count as failure if there was an actual error (not "already uploaded")
       if (!result.error.includes("already") && !result.error.includes("لا توجد")) {
         await incrementFailedUploadCount();
         updateForegroundServiceStatus("⚠ فشل الرفع — يعمل");

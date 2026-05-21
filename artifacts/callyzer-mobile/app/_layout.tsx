@@ -1,5 +1,6 @@
 import "../lib/backgroundSync";
 import { startCallEndMonitoring, CALL_MONITOR_ENABLED_KEY } from "../lib/callEndDetector";
+import { syncDeviceContacts, LAST_CONTACT_SYNC_KEY } from "../lib/contactSync";
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -42,6 +43,17 @@ export default function RootLayout() {
         stop = startCallEndMonitoring();
       }
     });
+
+    // Auto-sync contacts on startup if not synced in the last 24 hours
+    // This ensures contacts are in the server before first call is analyzed
+    AsyncStorage.getItem(LAST_CONTACT_SYNC_KEY).then((lastSyncTs) => {
+      const lastSync = lastSyncTs ? parseInt(lastSyncTs) : 0;
+      const oneDayMs = 24 * 60 * 60 * 1000;
+      if (Date.now() - lastSync > oneDayMs) {
+        syncDeviceContacts().catch(() => {/* silent - permissions may not be granted yet */});
+      }
+    });
+
     return () => { stop?.(); };
   }, []);
 

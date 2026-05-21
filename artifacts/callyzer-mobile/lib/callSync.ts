@@ -7,6 +7,7 @@ export const LAST_SYNC_TS_KEY = "callyzer_last_sync_ts";
 export const SERVER_URL_KEY = "callyzer_server_url";
 export const DEVICE_NAME_KEY = "callyzer_device_name";
 export const OWNER_NAME_KEY = "callyzer_owner_name";
+export const NEW_CALLERS_ONLY_KEY = "callyzer_new_callers_only";
 
 type CallType = "INCOMING" | "OUTGOING" | "MISSED" | "REJECTED";
 
@@ -54,6 +55,8 @@ export type SyncResult = {
   error?: string;
   /** call_id of the most recently synced call (by timestamp) */
   latestCallId?: string;
+  /** call_ids that are confirmed first-time callers by the server */
+  newCallerCallIds?: string[];
 };
 
 export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult> {
@@ -132,5 +135,10 @@ export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult>
   );
 
   await AsyncStorage.setItem(LAST_SYNC_TS_KEY, String(Date.now()));
-  return { ...(response.data as SyncResult), latestCallId };
+  const serverData = response.data as SyncResult;
+  return {
+    ...serverData,
+    latestCallId,
+    newCallerCallIds: serverData.newCallerCallIds ?? [],
+  };
 }

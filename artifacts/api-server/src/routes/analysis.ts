@@ -174,6 +174,17 @@ router.post(
     const call_id = typeof req.body.call_id === "string" ? req.body.call_id : null;
     const filename = req.file.originalname;
     const buffer = req.file.buffer;
+    const newCallersOnly = req.headers["x-new-callers-only"] === "true";
+
+    // Guard: if "new callers only" mode is on, skip analysis for returning callers
+    if (newCallersOnly && call_id) {
+      const db = getDb();
+      const callRow = db.prepare("SELECT is_first_call FROM calls WHERE call_id = ?").get(call_id) as { is_first_call: number } | undefined;
+      if (callRow && callRow.is_first_call !== 1) {
+        res.status(200).json({ skipped: true, reason: "not_new_caller" });
+        return;
+      }
+    }
 
     // Respond immediately — analysis continues in background
     res.status(202).json({ status: "processing", filename, call_id });

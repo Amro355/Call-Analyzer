@@ -48,6 +48,7 @@ router.post("/sync", async (req, res): Promise<void> => {
   let synced = 0;
   let firstCallers = 0;
   let skipped = 0;
+  const newCallerCallIds: string[] = [];
   const newCallObjects: Array<{
     call_id: string;
     phone: string;
@@ -96,6 +97,7 @@ router.post("/sync", async (req, res): Promise<void> => {
           updateContact.run(call.timestamp, call.phone);
         }
         synced++;
+        if (isFirst) newCallerCallIds.push(call.call_id);
         newCallObjects.push({
           call_id: call.call_id,
           phone: call.phone,
@@ -130,7 +132,7 @@ router.post("/sync", async (req, res): Promise<void> => {
   }
 
   res.json(
-    SyncCallsResponse.parse({ synced, firstCallers, skipped }),
+    SyncCallsResponse.parse({ synced, firstCallers, skipped, newCallerCallIds }),
   );
 });
 
