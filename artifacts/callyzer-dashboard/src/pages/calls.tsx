@@ -1,12 +1,13 @@
 import { Layout } from "@/components/Layout";
 import { useGetCalls, useGetDevices, getGetCallsQueryKey } from "@workspace/api-client-react";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   Search, Download, ChevronRight, ChevronLeft, UserPlus, PhoneIncoming,
-  X, FileText, TrendingUp, TrendingDown, Minus, Sparkles,
+  X, FileText, TrendingUp, TrendingDown, Minus, Sparkles, RefreshCw, Upload,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
+import { useQueryClient } from "@tanstack/react-query";
 
 const CALL_TYPES: Record<string, { label: string; color: string }> = {
   INCOMING: { label: "واردة", color: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300" },
@@ -128,6 +129,11 @@ export default function CallsPage() {
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
   const [selectedCall, setSelectedCall] = useState<CallRow | null>(null);
+  const [retryingCallId, setRetryingCallId] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const retryFileInputRef = useRef<HTMLInputElement>(null);
+  const retryTargetCallId = useRef<string | null>(null);
+  const queryClient = useQueryClient();
 
   const params = {
     search: search || undefined,
@@ -159,16 +165,67 @@ export default function CallsPage() {
     window.open(`/api/export/csv?${q.toString()}`, "_blank");
   };
 
-  const isNewIncomingActive = typeFilter === "INCOMING" && firstOnly;
-
-  function activateNewIncoming() {
-    if (isNewIncomingActive) {
-      setTypeFilter("");
-      setFirstOnly(false);
-    } else {
-      setTypeFilter("INCOMING");
-      setFirstOnly(true);
+  async function handleRetryClick(e: React.MouseEvent, callId: string) {
+    e.stopPropagation();
+    setRetryError(null);
+    retryTargetCallId.current = callId;
+    setRetryingCallId(callId);
+    try {
+      const resp = await fetch(`/api/analysis/retry/${encodeURIComponent(callId)}`, {
+        method: "POST",
+      });
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}));
+        throw new Error((body as { error?: string }).error ?? "حدث خطأ أثناء إعادة التحليل");
+      }
+      const body = await resp.json() as { needs_upload?: boolean; status?: string };
+      if (body.needs_upload) {
+        setRetryingCallId(null);
+        retryFileInputRef.current?.click();
+        return;
+      }
+      setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: getGetCallsQueryKey(params) });
+        setRetryingCallId(null);
+      }, 3000);
+    } catch (err) {
+      setRetryError(err instanceof Error ? err.message : "حدث خطأ");
+      setRetryingCallId(null);
     }
+  }
+
+  async function handleRetryFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !retryTargetCallId.current) return;
+    const callId = retryTargetCallId.current;
+    setRetryingCallId(callId);
+    setRetryError(null);
+    try {
+      const formData = new FormData();
+      formData.append("audio", file);
+      const resp = await fetch(`/api/analysis/retry/${encodeURIComponent(callId)}`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}));
+        throw new Error((body as { error?: string }).error ?? "حدث خطأ أثناء إعادة التحليل");
+      }
+      setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: getGetCallsQueryKey(params) });
+        setRetryingCallId(null);
+      }, 3000);
+    } catch (err) {
+      setRetryError(err instanceof Error ? err.message : "حدث خطأ");
+      setRetryingCallId(null);
+    }
+    if (e.target) e.target.value = "";
+  }
+
+  const isNewCallersActive = firstOnly;
+
+  function activateNewCallers() {
+    setFirstOnly((prev) => !prev);
     setPage(1);
   }
 
@@ -178,21 +235,37 @@ export default function CallsPage() {
         <AnalysisModal call={selectedCall} onClose={() => setSelectedCall(null)} />
       )}
 
+      <input
+        ref={retryFileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.m4a,.wav,.ogg,.webm,.aac,.flac,.mp4"
+        className="hidden"
+        onChange={handleRetryFileChange}
+      />
+
+      {retryError && (
+        <div className="flex items-center justify-between gap-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 rounded-xl px-4 py-3 text-sm mb-2">
+          <span>{retryError}</span>
+          <button onClick={() => setRetryError(null)} className="shrink-0 hover:opacity-70 transition-opacity">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2 mb-1">
           <button
             data-testid="quick-filter-new-incoming"
-            onClick={activateNewIncoming}
+            onClick={activateNewCallers}
             className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold border transition-all ${
-              isNewIncomingActive
+              isNewCallersActive
                 ? "bg-primary text-primary-foreground border-primary shadow-md"
                 : "bg-card border-card-border text-foreground hover:border-primary/60 hover:bg-primary/5"
             }`}
           >
-            <PhoneIncoming size={14} />
-            واردة جديدة
-            <UserPlus size={13} className="opacity-80" />
-            {isNewIncomingActive && data && (
+            <UserPlus size={14} />
+            متصلون جدد
+            {isNewCallersActive && data && (
               <span className="bg-primary-foreground/20 text-primary-foreground rounded-full text-[11px] px-1.5 py-0.5 font-bold">
                 {data.total}
               </span>
@@ -295,13 +368,14 @@ export default function CallsPage() {
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground max-w-[200px]">الملخص</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">التاريخ</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">الجهاز</th>
+                  <th className="px-4 py-3"></th>
                 </tr>
               </thead>
               <tbody>
                 {isLoading
                   ? Array.from({ length: 8 }).map((_, i) => (
                       <tr key={i} className="border-b border-border/60">
-                        {Array.from({ length: 8 }).map((__, j) => (
+                        {Array.from({ length: 9 }).map((__, j) => (
                           <td key={j} className="px-4 py-3">
                             <div className="h-4 bg-muted rounded animate-pulse w-20" />
                           </td>
@@ -371,6 +445,26 @@ export default function CallsPage() {
                             {formatDistanceToNow(new Date(call.timestamp), { addSuffix: true, locale: ar })}
                           </td>
                           <td className="px-4 py-3 text-muted-foreground text-xs">{call.device_id ?? "—"}</td>
+                          <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                            {!call.analysis_id && (
+                              retryingCallId === call.call_id ? (
+                                <span className="inline-flex items-center gap-1.5 text-xs text-primary/70 whitespace-nowrap">
+                                  <RefreshCw size={12} className="animate-spin" />
+                                  جارٍ التحليل…
+                                </span>
+                              ) : (
+                                <button
+                                  data-testid={`retry-analysis-${call.call_id}`}
+                                  onClick={(e) => handleRetryClick(e, call.call_id)}
+                                  title="إعادة تحليل — سيُطلب منك رفع الملف الصوتي"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary hover:bg-primary/20 transition-colors whitespace-nowrap"
+                                >
+                                  <Upload size={11} />
+                                  إعادة تحليل
+                                </button>
+                              )
+                            )}
+                          </td>
                         </tr>
                       );
                     })}

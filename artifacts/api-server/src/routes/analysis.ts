@@ -204,6 +204,44 @@ router.post(
   },
 );
 
+// POST /api/analysis/retry/:call_id
+// Without a file → checks for stored audio (not yet persisted in this version) and returns
+//   { needs_upload: true } so the dashboard can open a file picker as fallback.
+// With a file → processes the audio immediately and returns 202.
+router.post(
+  "/analysis/retry/:call_id",
+  upload.single("audio"),
+  async (req: Request, res: Response): Promise<void> => {
+    const { call_id } = req.params;
+    const db = getDb();
+
+    const callRow = db
+      .prepare("SELECT call_id, phone FROM calls WHERE call_id = ?")
+      .get(call_id) as { call_id: string; phone: string } | undefined;
+
+    if (!callRow) {
+      res.status(404).json({ error: "المكالمة غير موجودة" });
+      return;
+    }
+
+    // No file attached — audio is not stored server-side in the current version.
+    // Return a structured response so the client knows to prompt for upload.
+    if (!req.file) {
+      res.status(200).json({ needs_upload: true, reason: "no_stored_audio" });
+      return;
+    }
+
+    const filename = req.file.originalname;
+    const buffer = req.file.buffer;
+
+    res.status(202).json({ status: "processing", filename, call_id });
+
+    processAnalysis(buffer, filename, callRow.phone, call_id).catch((err) =>
+      logger.error({ err }, "processAnalysis retry unhandled rejection"),
+    );
+  },
+);
+
 router.get("/analysis", (_req: Request, res: Response): void => {
   const db = getDb();
   const rows = db
