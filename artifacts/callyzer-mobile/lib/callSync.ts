@@ -52,6 +52,8 @@ export type SyncResult = {
   firstCallers: number;
   skipped: number;
   error?: string;
+  /** call_id of the most recently synced call (by timestamp) */
+  latestCallId?: string;
 };
 
 export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult> {
@@ -111,6 +113,12 @@ export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult>
     return { synced: 0, firstCallers: 0, skipped: 0 };
   }
 
+  // Determine the latest call_id by timestamp (most recent call)
+  const sortedByTs = [...calls].sort(
+    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+  );
+  const latestCallId = sortedByTs[0]?.call_id;
+
   const response = await axios.post(
     `${serverUrl.replace(/\/$/, "")}/api/sync`,
     {
@@ -124,5 +132,5 @@ export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult>
   );
 
   await AsyncStorage.setItem(LAST_SYNC_TS_KEY, String(Date.now()));
-  return response.data as SyncResult;
+  return { ...(response.data as SyncResult), latestCallId };
 }

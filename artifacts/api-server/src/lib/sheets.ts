@@ -6,13 +6,16 @@ const SPREADSHEET_ID_KEY = "sheets_spreadsheet_id";
 
 type SheetsClient = sheets_v4.Sheets;
 
-// Columns for المكالمات sheet (A-J: original 7 + 3 analysis columns)
+// المكالمات columns: A=call_id, B=الوقت, C=الرقم, D=الاسم, E=النوع,
+//                    F=المدة, G=الجهاز, H=متصل جديد, I=المشاعر, J=تقييم العميل, K=ملخص التحليل
 const CALLS_HEADERS = [
-  "الوقت", "الرقم", "الاسم", "النوع", "المدة (ثانية)", "الجهاز", "متصل جديد",
+  "call_id", "الوقت", "الرقم", "الاسم", "النوع",
+  "المدة (ثانية)", "الجهاز", "متصل جديد",
   "المشاعر", "تقييم العميل", "ملخص التحليل",
 ];
 
 type SheetRow = {
+  call_id?: string | null;
   phone: string;
   caller_name: string | null;
   type: string;
@@ -20,6 +23,9 @@ type SheetRow = {
   timestamp: string;
   device_id: string;
   is_first_call: number;
+  sentiment?: string | null;
+  customer_evaluation?: string | null;
+  ai_summary?: string | null;
 };
 
 type AnalysisSheetRow = {
@@ -66,6 +72,7 @@ const EVAL_MAP: Record<string, string> = {
 
 function rowValues(call: SheetRow): string[] {
   return [
+    call.call_id ?? "",
     call.timestamp,
     call.phone,
     call.caller_name ?? "",
@@ -73,9 +80,9 @@ function rowValues(call: SheetRow): string[] {
     String(call.duration),
     call.device_id,
     call.is_first_call ? "نعم" : "لا",
-    "", // المشاعر — filled by appendAnalysisToCallsSheet
-    "", // تقييم العميل
-    "", // ملخص التحليل
+    call.sentiment ?? "",
+    call.customer_evaluation ? (EVAL_MAP[call.customer_evaluation] ?? call.customer_evaluation) : "",
+    call.ai_summary ?? "",
   ];
 }
 
@@ -151,7 +158,7 @@ export async function appendAnalysisToSheet(rows: AnalysisSheetRow[]): Promise<v
       },
     });
 
-    // 2. Also update المكالمات sheet analysis columns for matching rows
+    // 2. Update analysis columns (I/J/K) in المكالمات sheet by matching call_id in column A
     await updateCallsSheetAnalysis(client, sheetId, rows);
 
     logger.info({ count: rows.length }, "Appended analysis to Sheets");
@@ -166,30 +173,54 @@ async function updateCallsSheetAnalysis(
   rows: AnalysisSheetRow[],
 ): Promise<void> {
   try {
-    // Read column A (call_id equivalents: we stored phone+timestamp, but we stored call_id in the append
-    // We search column B (phone) to find matching rows and update H,I,J
     const callsData = await client.spreadsheets.values.get({
       spreadsheetId: sheetId,
-      range: "المكالمات!A:J",
+      range: "المكالمات!A:K",
     });
     const sheetRows = callsData.data.values ?? [];
 
+    const metaResp = await client.spreadsheets.get({ spreadsheetId: sheetId });
+    const callsSheet = metaResp.data.sheets?.find((s) => s.properties?.title === "المكالمات");
+    const sheetGid = callsSheet?.properties?.sheetId ?? 0;
+
     const requests: sheets_v4.Schema$Request[] = [];
+
     for (const analysis of rows) {
       if (!analysis.call_id) continue;
-      // Look for a row where col A (timestamp-area) or col B matches phone
-      // Since we store call_id in analysis but not in المكالمات directly,
-      // match by phone number (col B = index 1)
+      // Column A (index 0) = call_id
       for (let i = 1; i < sheetRows.length; i++) {
-        const rowPhone = sheetRows[i]?.[1] ?? "";
-        // We can't directly match call_id here since المكالمات doesn't store it
-        // Skip this approach — columns H/I/J get populated via exportAllCallsToSheet
+        if (sheetRows[i]?.[0] === analysis.call_id) {
+          requests.push({
+            updateCells: {
+              range: {
+                sheetId: sheetGid,
+                startRowIndex: i,
+                endRowIndex: i + 1,
+                startColumnIndex: 8,  // column I = المشاعر
+                endColumnIndex: 11,   // columns I,J,K
+              },
+              rows: [{
+                values: [
+                  { userEnteredValue: { stringValue: analysis.sentiment ?? "" } },
+                  { userEnteredValue: { stringValue: analysis.customer_evaluation ? (EVAL_MAP[analysis.customer_evaluation] ?? analysis.customer_evaluation) : "" } },
+                  { userEnteredValue: { stringValue: analysis.summary ?? "" } },
+                ],
+              }],
+              fields: "userEnteredValue",
+            },
+          });
+          break;
+        }
       }
     }
+
     if (requests.length > 0) {
       await client.spreadsheets.batchUpdate({ spreadsheetId: sheetId, requestBody: { requests } });
+      logger.info({ updatedRows: requests.length }, "Updated analysis columns in المكالمات sheet");
     }
-  } catch { /* non-critical */ }
+  } catch (err) {
+    logger.warn({ err }, "updateCallsSheetAnalysis failed (non-critical)");
+  }
 }
 
 async function ensureAnalysisSheet(client: SheetsClient, sheetId: string): Promise<void> {
@@ -220,7 +251,6 @@ export async function updateLeadEvaluation(phone: string, customer_evaluation: s
     const sheetId = await ensureSpreadsheet(client);
     await ensureLeadsSheet(client, sheetId);
 
-    // Find row with matching phone in column B (index 1) and update column G (index 6)
     const leadsData = await client.spreadsheets.values.get({
       spreadsheetId: sheetId,
       range: "عملاء محتملون!A:G",
@@ -235,6 +265,7 @@ export async function updateLeadEvaluation(phone: string, customer_evaluation: s
     const requests: sheets_v4.Schema$Request[] = [];
 
     for (let i = 1; i < rows.length; i++) {
+      // Column B (index 1) = phone
       if (rows[i]?.[1] === phone) {
         requests.push({
           updateCells: {
@@ -265,7 +296,7 @@ export async function appendCallsToSheet(calls: SheetRow[]): Promise<void> {
 
   await client.spreadsheets.values.append({
     spreadsheetId: sheetId,
-    range: "المكالمات!A:J",
+    range: "المكالمات!A:K",
     valueInputOption: "RAW",
     requestBody: {
       values: calls.map(rowValues),
@@ -309,7 +340,7 @@ export async function appendLeadsToSheet(leads: LeadRow[]): Promise<void> {
         TYPE_MAP[l.type] ?? l.type,
         l.device_id,
         "جديد",
-        "", // آخر تقييم — updated later by updateLeadEvaluation
+        "",
       ]),
     },
   });
@@ -333,12 +364,14 @@ export async function exportAllCallsToSheet(): Promise<{
   const db = getDb();
   const calls = db
     .prepare(
-      `SELECT c.*, ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
+      `SELECT c.call_id, c.phone, c.caller_name, c.type, c.duration, c.timestamp,
+              c.device_id, c.is_first_call,
+              ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
        FROM calls c
        LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
        ORDER BY c.timestamp DESC`,
     )
-    .all() as (SheetRow & { sentiment?: string | null; customer_evaluation?: string | null; ai_summary?: string | null })[];
+    .all() as SheetRow[];
 
   let client: SheetsClient;
   try {
@@ -364,26 +397,12 @@ export async function exportAllCallsToSheet(): Promise<{
     };
   }
 
-  const values = [
-    CALLS_HEADERS,
-    ...calls.map((c) => [
-      c.timestamp,
-      c.phone,
-      c.caller_name ?? "",
-      TYPE_MAP[c.type] ?? c.type,
-      String(c.duration),
-      c.device_id,
-      c.is_first_call ? "نعم" : "لا",
-      c.sentiment ?? "",
-      c.customer_evaluation ? (EVAL_MAP[c.customer_evaluation] ?? c.customer_evaluation) : "",
-      c.ai_summary ?? "",
-    ]),
-  ];
+  const values = [CALLS_HEADERS, ...calls.map(rowValues)];
 
   try {
     await client.spreadsheets.values.clear({
       spreadsheetId: sheetId,
-      range: "المكالمات!A:J",
+      range: "المكالمات!A:K",
     });
     await client.spreadsheets.values.update({
       spreadsheetId: sheetId,

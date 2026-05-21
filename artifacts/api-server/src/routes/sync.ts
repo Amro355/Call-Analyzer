@@ -49,6 +49,7 @@ router.post("/sync", async (req, res): Promise<void> => {
   let firstCallers = 0;
   let skipped = 0;
   const newCallObjects: Array<{
+    call_id: string;
     phone: string;
     caller_name: string | null;
     type: string;
@@ -96,6 +97,7 @@ router.post("/sync", async (req, res): Promise<void> => {
         }
         synced++;
         newCallObjects.push({
+          call_id: call.call_id,
           phone: call.phone,
           caller_name: call.caller_name ?? null,
           type: call.type,

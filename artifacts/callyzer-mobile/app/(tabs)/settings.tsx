@@ -423,6 +423,42 @@ export default function SettingsScreen() {
         </View>
       )}
 
+      {/* Real-time call monitoring status card */}
+      <Text style={s.section}>مراقبة المكالمات اللحظية</Text>
+      <View style={s.card}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={{
+            width: 36, height: 36, borderRadius: 10,
+            backgroundColor: "#10b981" + "20",
+            alignItems: "center", justifyContent: "center",
+          }}>
+            <Feather name="activity" size={17} color="#10b981" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={s.rowLabel}>كاشف نهاية المكالمة</Text>
+              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#10b981" }} />
+            </View>
+            <Text style={s.rowSub}>
+              يرصد انتهاء المكالمة تلقائياً ويرفع التسجيل للتحليل فور عودة التطبيق للواجهة
+            </Text>
+          </View>
+        </View>
+        {folderUri ? (
+          <View style={[s.msgBox, { marginTop: 10, backgroundColor: "#10b981" + "15" }]}>
+            <Text style={[s.msgText, { color: "#065f46" }]}>
+              ✓ مجلد التسجيلات مضبوط — سيتم الرفع التلقائي بعد كل مكالمة
+            </Text>
+          </View>
+        ) : (
+          <View style={[s.msgBox, { marginTop: 10, backgroundColor: "#f59e0b" + "15" }]}>
+            <Text style={[s.msgText, { color: "#78350f" }]}>
+              ⚠ اختر مجلد تسجيلات Cube ACR أدناه لتفعيل الرفع التلقائي
+            </Text>
+          </View>
+        )}
+      </View>
+
       <Text style={s.section}>المزامنة اليدوية</Text>
       <View style={s.card}>
         {lastManualSync && (

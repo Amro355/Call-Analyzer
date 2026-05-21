@@ -1,6 +1,6 @@
 import { AppState, type AppStateStatus } from "react-native";
 import { syncCallLog } from "./callSync";
-import { uploadLatestRecording, isAutoscanEnabled, scanAndUploadNewRecordings } from "./recordingsWatcher";
+import { uploadLatestRecording, isAutoscanEnabled } from "./recordingsWatcher";
 
 let _appStateSubscription: ReturnType<typeof AppState.addEventListener> | null = null;
 let _syncInProgress = false;
@@ -9,10 +9,13 @@ async function runPostCallSync(): Promise<void> {
   if (_syncInProgress) return;
   _syncInProgress = true;
   try {
-    await syncCallLog();
+    // 1. Sync call log and capture the call_id of the most recently logged call
+    const syncResult = await syncCallLog();
+    const latestCallId = syncResult.latestCallId;
+
+    // 2. Upload the latest recording and link it to the call record
     if (await isAutoscanEnabled()) {
-      // Upload the single latest recording immediately (real-time path)
-      await uploadLatestRecording();
+      await uploadLatestRecording(latestCallId);
     }
   } catch (err) {
     console.warn("[callEndDetector] post-call sync error:", err);
@@ -32,10 +35,9 @@ export function startCallEndMonitoring(): () => void {
 
     if (comingFromBackground && backgroundEnteredAt !== null) {
       const bgDurationMs = Date.now() - backgroundEnteredAt;
-      // Only trigger if background duration is between 5s and 15 min
-      // (too short = screen off, too long = unrelated background session)
+      // Trigger only when background window is 5s–15min (likely just finished a call)
       if (bgDurationMs >= 5_000 && bgDurationMs <= 15 * 60_000) {
-        // 5-second delay to allow Cube ACR to finish saving the file
+        // 5-second delay to allow Cube ACR to finish saving the recording
         setTimeout(runPostCallSync, 5_000);
       }
       backgroundEnteredAt = null;
