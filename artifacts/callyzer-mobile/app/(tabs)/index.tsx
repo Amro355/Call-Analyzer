@@ -73,7 +73,7 @@ function getPeriodRange(period: PeriodKey): { date_from: string; date_to: string
     }
     case "this_month": {
       const s = new Date(y, mo, 1);
-      const e = new Date(y, mo, d);
+      const e = new Date(y, mo + 1, 0);
       return { date_from: toISO(dayStart(s)), date_to: toISO(dayEnd(e)) };
     }
     case "last_month": {
