@@ -41,9 +41,9 @@ export default function HomeScreen() {
   const router = useRouter();
   const { data, isLoading, refetch, isFetching } = useGetDashboard();
 
-  const incomingParams = { type: "INCOMING" as const, limit: 5 };
-  const { data: incomingData } = useGetCalls(incomingParams, {
-    query: { queryKey: getGetCallsQueryKey(incomingParams) },
+  const newCallersParams = { first_only: true as const, limit: 5 };
+  const { data: newCallersData } = useGetCalls(newCallersParams, {
+    query: { queryKey: getGetCallsQueryKey(newCallersParams) },
   });
 
   const [lastSyncDisplay, setLastSyncDisplay] = useState<string | null>(null);
@@ -63,11 +63,9 @@ export default function HomeScreen() {
     loadSyncTime();
   }, []);
 
-  const incomingCount = data?.callTypeDistribution?.incoming ?? 0;
-  const totalToday = data?.totalCallsToday ?? 0;
-  const incomingRate = totalToday > 0 ? Math.round((incomingCount / (data?.callTypeDistribution
-    ? (incomingCount + (data.callTypeDistribution.outgoing ?? 0) + (data.callTypeDistribution.missed ?? 0) + (data.callTypeDistribution.rejected ?? 0))
-    : 1)) * 100) : 0;
+  const totalNewCallers = (newCallersData as any)?.total ?? 0;
+  const newCallersToday = data?.newCallersToday ?? 0;
+  const newCallersLast24h = data?.newCallersLast24h ?? 0;
 
   if (isLoading) {
     return (
@@ -92,7 +90,7 @@ export default function HomeScreen() {
         />
       }
     >
-      {/* ─── Hero: الواردة ─────────────────────────────── */}
+      {/* ─── Hero: المتصلون الجدد ──────────────────────── */}
       <View style={{ marginHorizontal: 16, marginBottom: 16 }}>
         <View
           style={{
@@ -101,7 +99,7 @@ export default function HomeScreen() {
             padding: 20,
             overflow: "hidden",
           }}
-          testID="incoming-hero"
+          testID="new-callers-hero"
         >
           {/* decorative circles */}
           <View style={{
@@ -122,17 +120,17 @@ export default function HomeScreen() {
                   backgroundColor: "rgba(255,255,255,0.15)",
                   borderRadius: 8, padding: 6,
                 }}>
-                  <Feather name="phone-incoming" size={18} color="#fff" />
+                  <Feather name="user-plus" size={18} color="#fff" />
                 </View>
                 <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.75)", fontWeight: "500" }}>
-                  المكالمات الواردة
+                  المتصلون الجدد
                 </Text>
               </View>
               <Text style={{ fontSize: 52, fontWeight: "800", color: "#fff", lineHeight: 60 }}>
-                {incomingCount}
+                {totalNewCallers}
               </Text>
               <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.65)", marginTop: 2 }}>
-                إجمالي الواردة في السجل
+                إجمالي المتصلين الجدد في السجل
               </Text>
             </View>
 
@@ -141,21 +139,21 @@ export default function HomeScreen() {
                 backgroundColor: "rgba(255,255,255,0.15)",
                 borderRadius: 12, padding: 10, minWidth: 72, alignItems: "center",
               }}>
-                <Text style={{ fontSize: 20, fontWeight: "700", color: "#fff" }}>{data?.totalCallsToday ?? 0}</Text>
+                <Text style={{ fontSize: 20, fontWeight: "700", color: "#fff" }}>{newCallersToday}</Text>
                 <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.7)", marginTop: 1 }}>اليوم</Text>
               </View>
               <View style={{
                 backgroundColor: "rgba(255,255,255,0.15)",
                 borderRadius: 12, padding: 10, minWidth: 72, alignItems: "center",
               }}>
-                <Text style={{ fontSize: 20, fontWeight: "700", color: "#fff" }}>{incomingRate}%</Text>
-                <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.7)", marginTop: 1 }}>من الكل</Text>
+                <Text style={{ fontSize: 20, fontWeight: "700", color: "#fff" }}>{newCallersLast24h}</Text>
+                <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.7)", marginTop: 1 }}>آخر 24س</Text>
               </View>
             </View>
           </View>
 
           <TouchableOpacity
-            onPress={() => router.push("/(tabs)/calls")}
+            onPress={() => router.push("/(tabs)/calls?first_only=true" as any)}
             style={{
               marginTop: 16,
               backgroundColor: "rgba(255,255,255,0.18)",
@@ -166,9 +164,9 @@ export default function HomeScreen() {
               justifyContent: "center",
               gap: 6,
             }}
-            testID="view-incoming-btn"
+            testID="view-new-callers-btn"
           >
-            <Text style={{ color: "#fff", fontSize: 13, fontWeight: "600" }}>عرض كل الواردة</Text>
+            <Text style={{ color: "#fff", fontSize: 13, fontWeight: "600" }}>عرض المتصلين الجدد</Text>
             <Feather name="arrow-left" size={14} color="#fff" />
           </TouchableOpacity>
         </View>
@@ -223,24 +221,24 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* ─── آخر الواردة ─────────────────────────────── */}
+      {/* ─── آخر المتصلين الجدد ──────────────────────── */}
       <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
           <Text style={{ fontSize: 15, fontWeight: "700", color: colors.foreground }}>
-            آخر الواردة
+            آخر المتصلين الجدد
           </Text>
-          <TouchableOpacity onPress={() => router.push("/(tabs)/calls")} testID="see-all-btn">
+          <TouchableOpacity onPress={() => router.push("/(tabs)/calls?first_only=true" as any)} testID="see-all-btn">
             <Text style={{ fontSize: 12, color: colors.primary, fontWeight: "500" }}>عرض الكل</Text>
           </TouchableOpacity>
         </View>
 
-        {(incomingData?.calls?.length ?? 0) === 0 ? (
+        {(newCallersData?.calls?.length ?? 0) === 0 ? (
           <View style={{ alignItems: "center", paddingVertical: 30, backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
-            <Feather name="phone-incoming" size={30} color={colors.mutedForeground} />
-            <Text style={{ fontSize: 13, color: colors.mutedForeground, marginTop: 8 }}>لا توجد مكالمات واردة</Text>
+            <Feather name="user-plus" size={30} color={colors.mutedForeground} />
+            <Text style={{ fontSize: 13, color: colors.mutedForeground, marginTop: 8 }}>لا يوجد متصلون جدد</Text>
           </View>
         ) : (
-          incomingData?.calls?.slice(0, 5).map((call, idx) => (
+          newCallersData?.calls?.slice(0, 5).map((call, idx) => (
             <View
               key={call.id}
               style={{
@@ -251,27 +249,22 @@ export default function HomeScreen() {
                 padding: 12,
                 marginBottom: 8,
                 borderWidth: 1.5,
-                borderColor: idx === 0 ? colors.incoming + "50" : colors.border,
+                borderColor: idx === 0 ? colors.primary + "50" : colors.border,
               }}
-              testID={`incoming-${call.id}`}
+              testID={`new-caller-${call.id}`}
             >
               <View style={{
                 width: 42, height: 42, borderRadius: 12,
-                backgroundColor: colors.incoming + "18",
+                backgroundColor: colors.primary + "18",
                 alignItems: "center", justifyContent: "center", marginLeft: 12,
               }}>
-                <Feather name="phone-incoming" size={19} color={colors.incoming} />
+                <Feather name="user-plus" size={19} color={colors.primary} />
               </View>
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <Text style={{ fontSize: 14, fontWeight: "600", color: colors.foreground }} numberOfLines={1}>
                     {call.caller_name ?? call.phone}
                   </Text>
-                  {call.is_first_call === 1 && (
-                    <View style={{ backgroundColor: colors.primary, borderRadius: 8, paddingHorizontal: 5, paddingVertical: 1 }}>
-                      <Text style={{ fontSize: 9, fontWeight: "700", color: "#fff" }}>جديد</Text>
-                    </View>
-                  )}
                 </View>
                 <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}>
                   {call.phone} · {formatDuration(call.duration)}
