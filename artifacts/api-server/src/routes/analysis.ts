@@ -12,7 +12,10 @@ const upload = multer({
   limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const allowed = ["audio/", "video/mp4", "video/webm", "application/octet-stream"];
-    if (allowed.some((t) => file.mimetype.startsWith(t)) || file.originalname.match(/\.(mp3|m4a|wav|ogg|webm|mp4|aac|flac)$/i)) {
+    if (
+      allowed.some((t) => file.mimetype.startsWith(t)) ||
+      file.originalname.match(/\.(mp3|m4a|wav|ogg|webm|mp4|aac|flac)$/i)
+    ) {
       cb(null, true);
     } else {
       cb(new Error("نوع الملف غير مدعوم. الرجاء رفع ملف صوتي."));
@@ -35,18 +38,15 @@ type AnalysisRow = {
   created_at: string;
 };
 
-router.post("/analysis/upload", upload.single("audio"), async (req: Request, res: Response): Promise<void> => {
-  if (!req.file) {
-    res.status(400).json({ error: "لم يتم إرفاق ملف صوتي" });
-    return;
-  }
-
-  const phone = typeof req.body.phone === "string" ? req.body.phone : null;
-  const call_id = typeof req.body.call_id === "string" ? req.body.call_id : null;
-  const filename = req.file.originalname;
-
+async function processAnalysis(
+  buffer: Buffer,
+  filename: string,
+  phone: string | null,
+  call_id: string | null,
+): Promise<void> {
+  const db = getDb();
   try {
-    logger.info({ filename, size: req.file.size }, "Transcribing audio...");
+    logger.info({ filename, size: buffer.length }, "Transcribing audio...");
 
     const ext = filename.split(".").pop()?.toLowerCase() ?? "mp3";
     const mimeMap: Record<string, string> = {
@@ -56,12 +56,12 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
     };
     const mimeType = mimeMap[ext] ?? "audio/mpeg";
 
-    const audioFile = await toFile(req.file.buffer, filename, { type: mimeType });
+    const audioFile = await toFile(buffer, filename, { type: mimeType });
 
     const transcriptionResp = await openai.audio.transcriptions.create({
       file: audioFile,
-      model: "gpt-4o-mini-transcribe",
-      response_format: "json",
+      model: "whisper-1",
+      response_format: "verbose_json",
     });
 
     const transcription = transcriptionResp.text ?? "";
@@ -70,8 +70,8 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
     logger.info({ chars: transcription.length }, "Transcription done. Analyzing...");
 
     const analysisResp = await openai.chat.completions.create({
-      model: "gpt-5.2",
-      max_completion_tokens: 8192,
+      model: "gpt-4o-mini",
+      max_tokens: 1024,
       messages: [
         {
           role: "system",
@@ -115,8 +115,7 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
       summary = analysisResp.choices[0]?.message?.content ?? "";
     }
 
-    const db = getDb();
-    const result = db.prepare(`
+    db.prepare(`
       INSERT INTO call_analysis (phone, call_id, filename, transcription, summary, sentiment, topics, action_items, language, customer_evaluation)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -124,7 +123,9 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
       JSON.stringify(topics), JSON.stringify(action_items), language, customer_evaluation,
     );
 
-    // Sync analysis back to Google Sheets if call_id is provided
+    logger.info({ call_id, customer_evaluation }, "Analysis saved to DB");
+
+    // Sync to Google Sheets (non-critical)
     if (call_id) {
       try {
         const { appendAnalysisToSheet } = await import("../lib/sheets.js");
@@ -132,44 +133,66 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
       } catch { /* sheets sync is optional */ }
     }
 
-    res.json({
-      id: result.lastInsertRowid,
-      phone,
-      call_id,
-      filename,
-      transcription,
-      summary,
-      sentiment,
-      topics,
-      action_items,
-      language,
-      customer_evaluation,
-    });
+    // Update عملاء محتملون آخر تقييم if customer_evaluation is set
+    if (call_id && customer_evaluation) {
+      try {
+        const { updateLeadEvaluation } = await import("../lib/sheets.js");
+        // Get phone from the call record if not provided
+        const effectivePhone = phone ?? (db.prepare("SELECT phone FROM calls WHERE call_id = ?").get(call_id) as { phone: string } | undefined)?.phone ?? null;
+        if (effectivePhone) await updateLeadEvaluation(effectivePhone, customer_evaluation);
+      } catch { /* non-critical */ }
+    }
   } catch (err) {
-    logger.error({ err }, "Analysis failed");
-    res.status(500).json({ error: "فشل التحليل. تحقق من الملف الصوتي وحاول مجدداً." });
+    logger.error({ err, filename, call_id }, "Background analysis failed");
   }
-});
+}
+
+// POST /api/analysis/upload — returns 202 immediately, processes in background
+router.post(
+  "/analysis/upload",
+  upload.single("audio"),
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.file) {
+      res.status(400).json({ error: "لم يتم إرفاق ملف صوتي" });
+      return;
+    }
+
+    const phone = typeof req.body.phone === "string" ? req.body.phone : null;
+    const call_id = typeof req.body.call_id === "string" ? req.body.call_id : null;
+    const filename = req.file.originalname;
+    const buffer = req.file.buffer;
+
+    // Respond immediately — analysis continues in background
+    res.status(202).json({ status: "processing", filename, call_id });
+
+    // Fire-and-forget background processing
+    processAnalysis(buffer, filename, phone, call_id).catch((err) =>
+      logger.error({ err }, "processAnalysis unhandled rejection"),
+    );
+  },
+);
 
 router.get("/analysis", (_req: Request, res: Response): void => {
   const db = getDb();
-  const rows = db.prepare(`
-    SELECT * FROM call_analysis ORDER BY created_at DESC LIMIT 100
-  `).all() as AnalysisRow[];
+  const rows = db
+    .prepare("SELECT * FROM call_analysis ORDER BY created_at DESC LIMIT 100")
+    .all() as AnalysisRow[];
 
-  const parsed = rows.map((r) => ({
-    ...r,
-    topics: safeParseJson(r.topics, []),
-    action_items: safeParseJson(r.action_items, []),
-    customer_evaluation: r.customer_evaluation ?? null,
-  }));
-
-  res.json(parsed);
+  res.json(
+    rows.map((r) => ({
+      ...r,
+      topics: safeParseJson(r.topics, []),
+      action_items: safeParseJson(r.action_items, []),
+      customer_evaluation: r.customer_evaluation ?? null,
+    })),
+  );
 });
 
 router.get("/analysis/:id", (req: Request, res: Response): void => {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM call_analysis WHERE id = ?").get(req.params.id) as AnalysisRow | undefined;
+  const row = db
+    .prepare("SELECT * FROM call_analysis WHERE id = ?")
+    .get(req.params.id) as AnalysisRow | undefined;
   if (!row) {
     res.status(404).json({ error: "التحليل غير موجود" });
     return;
@@ -184,7 +207,11 @@ router.get("/analysis/:id", (req: Request, res: Response): void => {
 
 function safeParseJson<T>(val: string | null, fallback: T): T {
   if (!val) return fallback;
-  try { return JSON.parse(val); } catch { return fallback; }
+  try {
+    return JSON.parse(val);
+  } catch {
+    return fallback;
+  }
 }
 
 export default router;
