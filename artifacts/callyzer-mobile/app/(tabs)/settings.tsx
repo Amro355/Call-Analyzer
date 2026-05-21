@@ -145,7 +145,19 @@ export default function SettingsScreen() {
     if (value) {
       startCallEndMonitoring();
       setMonitorEnabled(true);
-      showMsg("✓ تم تفعيل مراقبة نهاية المكالمة");
+      showMsg("✓ تم تفعيل مراقبة نهاية المكالمة — جارٍ مزامنة جهات الاتصال...");
+      // Sync contacts non-blocking so the contacts table is populated before first call decision
+      syncDeviceContacts().then((result) => {
+        if (result.error) {
+          showMsg(`⚠ مراقبة مفعّلة — فشل تحديث جهات الاتصال: ${result.error}`);
+        } else {
+          const ts = new Date().toLocaleString("ar");
+          setLastContactSync(ts);
+          showMsg(`✓ مراقبة مفعّلة — ${result.total} جهة اتصال محدّثة`);
+        }
+      }).catch(() => {
+        showMsg("✓ تم تفعيل مراقبة نهاية المكالمة");
+      });
     } else {
       stopCallEndMonitoring();
       setMonitorEnabled(false);
