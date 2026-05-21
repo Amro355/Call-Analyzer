@@ -45,6 +45,7 @@ import {
   stopCallEndMonitoring,
   isCallEndMonitoringActive,
   CALL_MONITOR_ENABLED_KEY,
+  NEW_CALLER_NOTIFICATIONS_KEY,
 } from "../../lib/callEndDetector";
 
 const INTERVALS = [
@@ -81,6 +82,7 @@ export default function SettingsScreen() {
   const [lastUploadTime, setLastUploadTime] = useState<string | null>(null);
   const [failedUploads, setFailedUploads] = useState(0);
   const [newCallersOnly, setNewCallersOnly] = useState(true);
+  const [newCallerNotifications, setNewCallerNotifications] = useState(true);
   const [lastContactSync, setLastContactSync] = useState<string | null>(null);
   const [newCallersLast24h, setNewCallersLast24h] = useState<number | null>(null);
 
@@ -108,15 +110,17 @@ export default function SettingsScreen() {
       // Load call monitoring telemetry
       const monitorOn = await AsyncStorage.getItem(CALL_MONITOR_ENABLED_KEY);
       setMonitorEnabled(monitorOn === "true" || isCallEndMonitoringActive());
-      const [lastUpTs, failedCount, newCallersOnlyVal, lastContactSyncTs] = await Promise.all([
+      const [lastUpTs, failedCount, newCallersOnlyVal, lastContactSyncTs, newCallerNotifVal] = await Promise.all([
         getLastUploadTime(),
         getFailedUploadCount(),
         AsyncStorage.getItem(NEW_CALLERS_ONLY_KEY),
         AsyncStorage.getItem(LAST_CONTACT_SYNC_KEY),
+        AsyncStorage.getItem(NEW_CALLER_NOTIFICATIONS_KEY),
       ]);
       if (lastUpTs) setLastUploadTime(new Date(lastUpTs).toLocaleString("ar"));
       setFailedUploads(failedCount);
       setNewCallersOnly(newCallersOnlyVal === null ? true : newCallersOnlyVal === "true");
+      setNewCallerNotifications(newCallerNotifVal === null ? true : newCallerNotifVal === "true");
       if (lastContactSyncTs) setLastContactSync(new Date(parseInt(lastContactSyncTs)).toLocaleString("ar"));
 
       // Fetch new callers last 24h counter from server
@@ -138,6 +142,12 @@ export default function SettingsScreen() {
     await AsyncStorage.setItem(NEW_CALLERS_ONLY_KEY, value ? "true" : "false");
     setNewCallersOnly(value);
     showMsg(value ? "✓ وضع المتصلين الجدد فقط مفعّل" : "وضع كل المكالمات مفعّل");
+  }
+
+  async function toggleNewCallerNotifications(value: boolean) {
+    await AsyncStorage.setItem(NEW_CALLER_NOTIFICATIONS_KEY, value ? "true" : "false");
+    setNewCallerNotifications(value);
+    showMsg(value ? "✓ تم تفعيل إشعارات المتصلين الجدد" : "تم إيقاف إشعارات المتصلين الجدد");
   }
 
   async function toggleMonitoring(value: boolean) {
@@ -608,6 +618,35 @@ export default function SettingsScreen() {
             </Text>
           </View>
         )}
+      </View>
+
+      {/* New caller notifications toggle */}
+      <Text style={s.section}>الإشعارات</Text>
+      <View style={s.card}>
+        <View style={s.row}>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Feather
+                name="bell"
+                size={15}
+                color={newCallerNotifications ? colors.primary : colors.mutedForeground}
+              />
+              <Text style={s.rowLabel}>إشعارات المتصلين الجدد</Text>
+            </View>
+            <Text style={s.rowSub}>
+              {newCallerNotifications
+                ? "يُرسل إشعاراً عند اكتمال تحليل مكالمة متصل جديد"
+                : "لن تصلك إشعارات عند اكتمال تحليل المتصل الجديد"}
+            </Text>
+          </View>
+          <Switch
+            value={newCallerNotifications}
+            onValueChange={toggleNewCallerNotifications}
+            trackColor={{ false: colors.muted, true: colors.primary }}
+            thumbColor={newCallerNotifications ? colors.primaryForeground : colors.mutedForeground}
+            testID="new-caller-notifications-switch"
+          />
+        </View>
       </View>
 
       <Text style={s.section}>المزامنة اليدوية</Text>

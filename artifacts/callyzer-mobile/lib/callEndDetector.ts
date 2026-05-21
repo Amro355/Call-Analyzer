@@ -19,6 +19,7 @@ import {
 } from "../modules/foreground-service";
 
 export const CALL_MONITOR_ENABLED_KEY = "callyzer_call_monitor_enabled";
+export const NEW_CALLER_NOTIFICATIONS_KEY = "callyzer_new_caller_notifications_enabled";
 
 let _cleanup: (() => void) | null = null;
 let _syncInProgress = false;
@@ -42,7 +43,14 @@ async function pollAnalysisAndNotify(callId: string, phoneHint: string | null): 
         // Use local hint first, fall back to phone stored on the analysis row (extracted from filename)
         const phone = phoneHint ?? data.phone ?? callId;
         const summary = data.summary ?? "";
-        showNewCallerNotification(phone, summary || "انتهى التحليل");
+
+        // Check user preference before firing notification
+        const notificationsVal = await AsyncStorage.getItem(NEW_CALLER_NOTIFICATIONS_KEY);
+        const notificationsEnabled = notificationsVal === null ? true : notificationsVal === "true";
+        if (notificationsEnabled) {
+          showNewCallerNotification(phone, summary || "انتهى التحليل");
+        }
+
         updateForegroundServiceStatus("✓ متصل جديد — انتهى التحليل — يعمل");
         return;
       }
@@ -52,8 +60,10 @@ async function pollAnalysisAndNotify(callId: string, phoneHint: string | null): 
     }
   }
 
-  // Timed out — fire notification with whatever phone we have
-  if (phoneHint) {
+  // Timed out — check preference then fire notification with whatever phone we have
+  const notificationsVal = await AsyncStorage.getItem(NEW_CALLER_NOTIFICATIONS_KEY);
+  const notificationsEnabled = notificationsVal === null ? true : notificationsVal === "true";
+  if (phoneHint && notificationsEnabled) {
     showNewCallerNotification(phoneHint, "انتهى التحليل");
   }
   updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
