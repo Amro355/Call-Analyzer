@@ -1,5 +1,6 @@
 import { Layout } from "@/components/Layout";
-import { useGetDashboard, useExportToSheets } from "@workspace/api-client-react";
+import { useGetDashboard, useExportToSheets, useGetSheetsStatus } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   PhoneIncoming,
@@ -10,6 +11,7 @@ import {
   TrendingDown,
   ExternalLink,
   Sheet,
+  CheckCircle2,
 } from "lucide-react";
 import {
   Chart as ChartJS,
@@ -55,11 +57,14 @@ function formatDuration(seconds: number): string {
 export default function DashboardPage() {
   const { data, isLoading } = useGetDashboard();
   const exportToSheets = useExportToSheets();
+  const { data: sheetsStatus } = useGetSheetsStatus();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
 
   const handleExportSheets = () => {
     exportToSheets.mutate(undefined, {
       onSuccess: (res) => {
+        queryClient.invalidateQueries({ queryKey: ["/api/export/sheets-status"] });
         if (res.spreadsheetUrl) {
           toast({
             title: "تم التصدير",
@@ -190,15 +195,37 @@ export default function DashboardPage() {
           <div className="lg:col-span-2 bg-card border border-card-border rounded-xl p-5 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-semibold text-sm">اتجاه المكالمات (7 أيام)</h3>
-              <button
-                data-testid="export-sheets-btn"
-                onClick={handleExportSheets}
-                disabled={exportToSheets.isPending}
-                className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
-              >
-                <Sheet size={13} />
-                {exportToSheets.isPending ? "جارٍ التصدير..." : "تصدير إلى Google Sheets"}
-              </button>
+              <div className="flex items-center gap-2">
+                {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl && (
+                  <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                    <CheckCircle2 size={12} />
+                    تصدير تلقائي مفعّل
+                  </span>
+                )}
+                {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl ? (
+                  <a
+                    href={sheetsStatus.spreadsheetUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-600 text-white rounded-lg hover:opacity-90 transition-opacity"
+                    data-testid="open-sheet-link"
+                  >
+                    <Sheet size={13} />
+                    فتح Google Sheet
+                    <ExternalLink size={11} />
+                  </a>
+                ) : (
+                  <button
+                    data-testid="export-sheets-btn"
+                    onClick={handleExportSheets}
+                    disabled={exportToSheets.isPending}
+                    className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
+                  >
+                    <Sheet size={13} />
+                    {exportToSheets.isPending ? "جارٍ التصدير..." : "تصدير إلى Google Sheets"}
+                  </button>
+                )}
+              </div>
             </div>
             <div style={{ height: 200 }}>
               <Line

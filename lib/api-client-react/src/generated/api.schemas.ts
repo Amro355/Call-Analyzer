@@ -241,6 +241,12 @@ export interface SheetsExportResponse {
   message?: string | null;
 }
 
+export interface SheetsStatusResponse {
+  connected: boolean;
+  /** @nullable */
+  spreadsheetUrl?: string | null;
+}
+
 export interface ErrorResponse {
   error: string;
 }

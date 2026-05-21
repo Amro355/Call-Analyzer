@@ -30,6 +30,7 @@ import type {
   HourlyData,
   MissedCallsResponse,
   SheetsExportResponse,
+  SheetsStatusResponse,
   SyncContactsRequest,
   SyncContactsResponse,
   SyncRequest,
@@ -1266,3 +1267,69 @@ export const useExportToSheets = <
 > => {
   return useMutation(getExportToSheetsMutationOptions(options));
 };
+
+/**
+ * @summary Get Google Sheets connection status and spreadsheet URL
+ */
+export const getGetSheetsStatusUrl = () => {
+  return `/api/export/sheets-status`;
+};
+
+export const getSheetsStatus = async (
+  options?: RequestInit,
+): Promise<SheetsStatusResponse> => {
+  return customFetch<SheetsStatusResponse>(getGetSheetsStatusUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSheetsStatusQueryKey = () => {
+  return [`/api/export/sheets-status`] as const;
+};
+
+export const getGetSheetsStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSheetsStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSheetsStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const queryKey = queryOptions?.queryKey ?? getGetSheetsStatusQueryKey();
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSheetsStatus>>> = ({
+    signal,
+  }) => getSheetsStatus({ signal, ...requestOptions });
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSheetsStatus>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSheetsStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSheetsStatus>>
+>;
+export type GetSheetsStatusQueryError = ErrorType<unknown>;
+
+export function useGetSheetsStatus<
+  TData = Awaited<ReturnType<typeof getSheetsStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSheetsStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSheetsStatusQueryOptions(options);
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+  return { ...query, queryKey: queryOptions.queryKey };
+}

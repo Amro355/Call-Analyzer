@@ -28,6 +28,7 @@ export * from "./missedCallsResponse";
 export * from "./missedStats";
 export * from "./newCallerSummary";
 export * from "./sheetsExportResponse";
+export * from "./sheetsStatusResponse";
 export * from "./syncCallItem";
 export * from "./syncCallItemType";
 export * from "./syncContactItem";

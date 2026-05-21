@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { getDb } from "../lib/database";
+import { getDb, getSetting } from "../lib/database";
 import { ExportToSheetsResponse, GetCallsQueryParams } from "@workspace/api-zod";
 import { exportAllCallsToSheet } from "../lib/sheets";
 
@@ -175,6 +175,14 @@ router.get("/export/new-callers-csv", async (req, res): Promise<void> => {
 router.post("/export/sheets", async (req, res): Promise<void> => {
   const result = await exportAllCallsToSheet();
   res.json(ExportToSheetsResponse.parse(result));
+});
+
+router.get("/export/sheets-status", (req, res): void => {
+  const spreadsheetId = getSetting("sheets_spreadsheet_id");
+  const spreadsheetUrl = spreadsheetId
+    ? `https://docs.google.com/spreadsheets/d/${spreadsheetId}`
+    : null;
+  res.json({ connected: !!spreadsheetId, spreadsheetUrl });
 });
 
 export default router;
