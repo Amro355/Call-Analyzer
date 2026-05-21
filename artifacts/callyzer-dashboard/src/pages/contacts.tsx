@@ -5,9 +5,10 @@ import {
   useUpsertContact,
   getGetContactsQueryKey,
   getGetContactHistoryQueryKey,
+  useGetSheetsStatus,
 } from "@workspace/api-client-react";
 import { useState } from "react";
-import { Search, X, Phone, Edit2, Save } from "lucide-react";
+import { Search, X, Phone, Edit2, Save, Sheet, ExternalLink } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 import { useQueryClient } from "@tanstack/react-query";
@@ -197,6 +198,7 @@ export default function ContactsPage() {
   const { data: contacts, isLoading } = useGetContacts(params, {
     query: { queryKey: getGetContactsQueryKey(params) },
   });
+  const { data: sheetsStatus } = useGetSheetsStatus();
 
   return (
     <Layout title="جهات الاتصال">
@@ -211,16 +213,31 @@ export default function ContactsPage() {
       )}
 
       <div className="space-y-4">
-        <div className="relative max-w-sm">
-          <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            data-testid="search-contacts"
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="بحث بالاسم أو الرقم..."
-            className="w-full bg-card border border-input rounded-lg pr-9 pl-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
-          />
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="relative max-w-sm flex-1">
+            <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <input
+              data-testid="search-contacts"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="بحث بالاسم أو الرقم..."
+              className="w-full bg-card border border-input rounded-lg pr-9 pl-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+            />
+          </div>
+
+          {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl && (
+            <a
+              href={sheetsStatus.spreadsheetUrl}
+              target="_blank"
+              rel="noreferrer"
+              data-testid="open-sheet-link"
+              className="flex items-center gap-1.5 text-xs px-3 py-2 bg-emerald-600 text-white rounded-lg hover:opacity-90 transition-opacity"
+            >
+              <Sheet size={13} />
+              فتح Google Sheet ↗
+            </a>
+          )}
         </div>
 
         <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">

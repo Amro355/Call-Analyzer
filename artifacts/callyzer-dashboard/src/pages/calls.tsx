@@ -1,10 +1,11 @@
 import { Layout } from "@/components/Layout";
-import { useGetCalls, useGetDevices, getGetCallsQueryKey } from "@workspace/api-client-react";
+import { useGetCalls, useGetDevices, getGetCallsQueryKey, useGetSheetsStatus } from "@workspace/api-client-react";
 import { useState, useRef } from "react";
 import { useSearch } from "wouter";
 import {
   Search, Download, ChevronRight, ChevronLeft, UserPlus, PhoneIncoming,
   X, FileText, TrendingUp, TrendingDown, Minus, Sparkles, RefreshCw, Upload,
+  Sheet, ExternalLink,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
@@ -156,6 +157,7 @@ export default function CallsPage() {
   });
 
   const { data: devices } = useGetDevices();
+  const { data: sheetsStatus } = useGetSheetsStatus();
 
   const totalPages = data ? Math.ceil(data.total / 25) : 1;
 
@@ -369,6 +371,19 @@ export default function CallsPage() {
             <Download size={14} />
             تصدير CSV
           </button>
+
+          {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl && (
+            <a
+              href={sheetsStatus.spreadsheetUrl}
+              target="_blank"
+              rel="noreferrer"
+              data-testid="open-sheet-link"
+              className="flex items-center gap-1.5 text-xs px-3 py-2 bg-emerald-600 text-white rounded-lg hover:opacity-90 transition-opacity"
+            >
+              <Sheet size={13} />
+              فتح Google Sheet ↗
+            </a>
+          )}
         </div>
 
         <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
