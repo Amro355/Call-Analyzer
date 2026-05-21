@@ -24,35 +24,35 @@ router.get("/calls", async (req, res): Promise<void> => {
   const args: (string | number | boolean)[] = [];
 
   if (type) {
-    conditions.push("type = ?");
+    conditions.push("c.type = ?");
     args.push(type);
   }
   if (device_id) {
-    conditions.push("device_id = ?");
+    conditions.push("c.device_id = ?");
     args.push(device_id);
   }
   if (date_from) {
-    conditions.push("timestamp >= ?");
+    conditions.push("c.timestamp >= ?");
     args.push(date_from);
   }
   if (date_to) {
     const normalizedTo = date_to.length === 10 ? `${date_to}T23:59:59.999Z` : date_to;
-    conditions.push("timestamp <= ?");
+    conditions.push("c.timestamp <= ?");
     args.push(normalizedTo);
   }
   if (search) {
-    conditions.push("(phone LIKE ? OR caller_name LIKE ?)");
+    conditions.push("(c.phone LIKE ? OR c.caller_name LIKE ?)");
     args.push(`%${search}%`, `%${search}%`);
   }
   if (first_only) {
-    conditions.push("is_first_call = 1");
+    conditions.push("c.is_first_call = 1");
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
   const total = (
     db
-      .prepare(`SELECT COUNT(*) as count FROM calls ${where}`)
+      .prepare(`SELECT COUNT(*) as count FROM calls c ${where}`)
       .get(...args) as { count: number }
   ).count;
 
@@ -62,7 +62,15 @@ router.get("/calls", async (req, res): Promise<void> => {
 
   const calls = db
     .prepare(
-      `SELECT * FROM calls ${where} ORDER BY timestamp DESC LIMIT ? OFFSET ?`,
+      `SELECT c.*,
+              ca.id as analysis_id,
+              ca.summary as analysis_summary,
+              ca.sentiment as analysis_sentiment,
+              ca.transcription as analysis_transcript,
+              ca.customer_evaluation as analysis_customer_evaluation
+       FROM calls c
+       LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
+       ${where} ORDER BY c.timestamp DESC LIMIT ? OFFSET ?`,
     )
     .all(...args, safeLimit, offset);
 

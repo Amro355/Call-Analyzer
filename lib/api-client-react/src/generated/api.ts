@@ -30,6 +30,8 @@ import type {
   HourlyData,
   MissedCallsResponse,
   SheetsExportResponse,
+  SyncContactsRequest,
+  SyncContactsResponse,
   SyncRequest,
   SyncResponse,
   UpdateCallbackRequest,
@@ -206,6 +208,92 @@ export const useSyncCalls = <
   TContext
 > => {
   return useMutation(getSyncCallsMutationOptions(options));
+};
+
+/**
+ * @summary Sync contacts from device
+ */
+export const getSyncContactsUrl = () => {
+  return `/api/sync/contacts`;
+};
+
+export const syncContacts = async (
+  syncContactsRequest: SyncContactsRequest,
+  options?: RequestInit,
+): Promise<SyncContactsResponse> => {
+  return customFetch<SyncContactsResponse>(getSyncContactsUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(syncContactsRequest),
+  });
+};
+
+export const getSyncContactsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof syncContacts>>,
+    TError,
+    { data: BodyType<SyncContactsRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof syncContacts>>,
+  TError,
+  { data: BodyType<SyncContactsRequest> },
+  TContext
+> => {
+  const mutationKey = ["syncContacts"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof syncContacts>>,
+    { data: BodyType<SyncContactsRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return syncContacts(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SyncContactsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof syncContacts>>
+>;
+export type SyncContactsMutationBody = BodyType<SyncContactsRequest>;
+export type SyncContactsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Sync contacts from device
+ */
+export const useSyncContacts = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof syncContacts>>,
+    TError,
+    { data: BodyType<SyncContactsRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof syncContacts>>,
+  TError,
+  { data: BodyType<SyncContactsRequest> },
+  TContext
+> => {
+  return useMutation(getSyncContactsMutationOptions(options));
 };
 
 /**

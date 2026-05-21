@@ -31,6 +31,7 @@ type AnalysisRow = {
   topics: string | null;
   action_items: string | null;
   language: string | null;
+  customer_evaluation: string | null;
   created_at: string;
 };
 
@@ -74,15 +75,17 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
       messages: [
         {
           role: "system",
-          content: `أنت محلل مكالمات محترف. حلّل نص المكالمة المُفرَّغ وأعطِ استجابة JSON فقط بدون أي نص إضافي.
+          content: `أنت محلل مكالمات مبيعات محترف. حلّل نص المكالمة المُفرَّغ وأعطِ استجابة JSON فقط بدون أي نص إضافي.
 الاستجابة يجب أن تكون بالشكل التالي بالضبط:
 {
   "summary": "ملخص المكالمة في 2-3 جمل",
   "sentiment": "إيجابي | سلبي | محايد",
   "topics": ["الموضوع 1", "الموضوع 2"],
   "action_items": ["إجراء مطلوب 1", "إجراء مطلوب 2"],
+  "customer_evaluation": "مهتم | غير_مهتم | يحتاج_متابعة",
   "call_type": "استفسار | شكوى | طلب | دعم | مبيعات | أخرى"
-}`,
+}
+قيم customer_evaluation المسموحة فقط: مهتم، غير_مهتم، يحتاج_متابعة`,
         },
         {
           role: "user",
@@ -95,6 +98,7 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
     let sentiment = "محايد";
     let topics: string[] = [];
     let action_items: string[] = [];
+    let customer_evaluation: string | null = null;
 
     try {
       const raw = analysisResp.choices[0]?.message?.content ?? "{}";
@@ -104,18 +108,29 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
       sentiment = parsed.sentiment ?? "محايد";
       topics = parsed.topics ?? [];
       action_items = parsed.action_items ?? [];
+      const evalRaw = parsed.customer_evaluation ?? null;
+      const validEvals = ["مهتم", "غير_مهتم", "يحتاج_متابعة"];
+      customer_evaluation = validEvals.includes(evalRaw) ? evalRaw : null;
     } catch {
       summary = analysisResp.choices[0]?.message?.content ?? "";
     }
 
     const db = getDb();
     const result = db.prepare(`
-      INSERT INTO call_analysis (phone, call_id, filename, transcription, summary, sentiment, topics, action_items, language)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO call_analysis (phone, call_id, filename, transcription, summary, sentiment, topics, action_items, language, customer_evaluation)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       phone, call_id, filename, transcription, summary, sentiment,
-      JSON.stringify(topics), JSON.stringify(action_items), language,
+      JSON.stringify(topics), JSON.stringify(action_items), language, customer_evaluation,
     );
+
+    // Sync analysis back to Google Sheets if call_id is provided
+    if (call_id) {
+      try {
+        const { appendAnalysisToSheet } = await import("../lib/sheets.js");
+        await appendAnalysisToSheet([{ call_id, summary, sentiment, customer_evaluation, transcription }]);
+      } catch { /* sheets sync is optional */ }
+    }
 
     res.json({
       id: result.lastInsertRowid,
@@ -128,6 +143,7 @@ router.post("/analysis/upload", upload.single("audio"), async (req: Request, res
       topics,
       action_items,
       language,
+      customer_evaluation,
     });
   } catch (err) {
     logger.error({ err }, "Analysis failed");
@@ -145,6 +161,7 @@ router.get("/analysis", (_req: Request, res: Response): void => {
     ...r,
     topics: safeParseJson(r.topics, []),
     action_items: safeParseJson(r.action_items, []),
+    customer_evaluation: r.customer_evaluation ?? null,
   }));
 
   res.json(parsed);
@@ -161,6 +178,7 @@ router.get("/analysis/:id", (req: Request, res: Response): void => {
     ...row,
     topics: safeParseJson(row.topics, []),
     action_items: safeParseJson(row.action_items, []),
+    customer_evaluation: row.customer_evaluation ?? null,
   });
 });
 

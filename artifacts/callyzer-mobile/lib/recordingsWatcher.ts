@@ -167,6 +167,84 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
   return result;
 }
 
+export async function uploadLatestRecording(callId?: string): Promise<{ success: boolean; error?: string }> {
+  if (Platform.OS !== "android") return { success: false, error: "متاح على Android فقط" };
+
+  const folderUri = await getStoredRecordingsFolder();
+  if (!folderUri) return { success: false, error: "لم يتم اختيار مجلد التسجيلات" };
+
+  const serverUrl = await AsyncStorage.getItem(SERVER_URL_KEY);
+  if (!serverUrl) return { success: false, error: "لم يتم تحديد رابط الخادم" };
+
+  const SAF = FileSystem.StorageAccessFramework;
+  let fileUris: string[] = [];
+  try {
+    fileUris = await SAF.readDirectoryAsync(folderUri);
+  } catch (e) {
+    return { success: false, error: `فشل قراءة المجلد: ${String(e)}` };
+  }
+
+  const audioFiles = fileUris.filter((uri) => {
+    const decoded = decodeURIComponent(uri);
+    const name = decoded.split("/").pop() ?? "";
+    return isAudioFile(name);
+  });
+
+  if (audioFiles.length === 0) return { success: false, error: "لا توجد ملفات صوتية" };
+
+  // Sort by name descending (Cube ACR uses timestamp in filename) and take most recent
+  const sorted = [...audioFiles].sort((a, b) => {
+    const nameA = decodeURIComponent(a).split("/").pop() ?? "";
+    const nameB = decodeURIComponent(b).split("/").pop() ?? "";
+    return nameB.localeCompare(nameA);
+  });
+  const latestUri = sorted[0];
+  const decoded = decodeURIComponent(latestUri);
+  const filename = decoded.split("/").pop() ?? "recording.mp3";
+
+  const uploaded = await getUploadedSet();
+  if (uploaded.has(latestUri)) return { success: true }; // already uploaded
+
+  try {
+    const cachePath = `${FileSystem.cacheDirectory}saf_latest_${Date.now()}_${filename}`;
+    const data = await SAF.readAsStringAsync(latestUri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    await FileSystem.writeAsStringAsync(cachePath, data, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    const formData = new FormData();
+    formData.append("audio", {
+      uri: cachePath,
+      name: filename,
+      type: getMimeType(filename),
+    } as unknown as Blob);
+
+    const phone = extractPhoneFromFilename(filename);
+    if (phone) formData.append("phone", phone);
+    if (callId) formData.append("call_id", callId);
+
+    const resp = await fetch(`${serverUrl.replace(/\/$/, "")}/api/analysis/upload`, {
+      method: "POST",
+      body: formData,
+    });
+
+    await FileSystem.deleteAsync(cachePath, { idempotent: true });
+
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: resp.statusText }));
+      return { success: false, error: err.error ?? "فشل الرفع" };
+    }
+
+    uploaded.add(latestUri);
+    await persistUploadedSet(uploaded);
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: String(e) };
+  }
+}
+
 export async function isAutoscanEnabled(): Promise<boolean> {
   const v = await AsyncStorage.getItem(RECORDINGS_AUTOSCAN_KEY);
   return v === "true";

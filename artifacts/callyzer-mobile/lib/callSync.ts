@@ -99,7 +99,7 @@ export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult>
       return {
         call_id: `${deviceId}_${ts}_${c.phoneNumber.replace(/\D/g, "").slice(-8)}`,
         phone: c.phoneNumber || "+0000000000",
-        caller_name: c.name ?? null,
+        caller_name: c.name?.trim() || null,
         type: rawTypeToCallType(c.rawType),
         duration: c.duration,
         timestamp: new Date(ts).toISOString(),

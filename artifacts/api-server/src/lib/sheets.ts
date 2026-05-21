@@ -16,6 +16,14 @@ type SheetRow = {
   is_first_call: number;
 };
 
+type AnalysisSheetRow = {
+  call_id: string;
+  summary: string | null;
+  sentiment: string | null;
+  customer_evaluation: string | null;
+  transcription: string | null;
+};
+
 type LeadRow = {
   phone: string;
   caller_name: string | null;
@@ -55,6 +63,12 @@ function rowValues(call: SheetRow): string[] {
   ];
 }
 
+const EVAL_MAP: Record<string, string> = {
+  "مهتم": "مهتم ✅",
+  "غير_مهتم": "غير مهتم ❌",
+  "يحتاج_متابعة": "يحتاج متابعة 🔄",
+};
+
 function makeHeaderRow(headers: string[]) {
   return {
     values: headers.map((v) => ({ userEnteredValue: { stringValue: v } })),
@@ -85,6 +99,13 @@ async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
             rowData: [makeHeaderRow(["وقت الاتصال", "رقم الهاتف", "الاسم", "نوع المكالمة", "الجهاز", "الحالة"])],
           }],
         },
+        {
+          properties: { title: "تحليل المكالمات" },
+          data: [{
+            startRow: 0, startColumn: 0,
+            rowData: [makeHeaderRow(["رقم المكالمة", "الملخص", "المشاعر", "تقييم العميل", "النص المفرَّغ"])],
+          }],
+        },
       ],
     },
   });
@@ -93,6 +114,51 @@ async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
   setSpreadsheetId(newId);
   logger.info({ spreadsheetId: newId }, "Created Google Sheets spreadsheet");
   return newId;
+}
+
+export async function appendAnalysisToSheet(rows: AnalysisSheetRow[]): Promise<void> {
+  if (!getClient || rows.length === 0) return;
+  try {
+    const client = await getClient();
+    const sheetId = await ensureSpreadsheet(client);
+    await ensureAnalysisSheet(client, sheetId);
+    await client.spreadsheets.values.append({
+      spreadsheetId: sheetId,
+      range: "تحليل المكالمات!A:E",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: rows.map((r) => [
+          r.call_id,
+          r.summary ?? "",
+          r.sentiment ?? "",
+          r.customer_evaluation ? (EVAL_MAP[r.customer_evaluation] ?? r.customer_evaluation) : "",
+          r.transcription ?? "",
+        ]),
+      },
+    });
+    logger.info({ count: rows.length }, "Appended analysis to Sheets");
+  } catch (err) {
+    logger.warn({ err }, "appendAnalysisToSheet failed (non-critical)");
+  }
+}
+
+async function ensureAnalysisSheet(client: SheetsClient, sheetId: string): Promise<void> {
+  try {
+    const meta = await client.spreadsheets.get({ spreadsheetId: sheetId });
+    const exists = meta.data.sheets?.some((s) => s.properties?.title === "تحليل المكالمات");
+    if (!exists) {
+      await client.spreadsheets.batchUpdate({
+        spreadsheetId: sheetId,
+        requestBody: { requests: [{ addSheet: { properties: { title: "تحليل المكالمات" } } }] },
+      });
+      await client.spreadsheets.values.update({
+        spreadsheetId: sheetId,
+        range: "تحليل المكالمات!A1",
+        valueInputOption: "RAW",
+        requestBody: { values: [["رقم المكالمة", "الملخص", "المشاعر", "تقييم العميل", "النص المفرَّغ"]] },
+      });
+    }
+  } catch { /* ignore */ }
 }
 
 export async function appendCallsToSheet(calls: SheetRow[]): Promise<void> {

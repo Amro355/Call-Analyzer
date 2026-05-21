@@ -30,6 +30,7 @@ interface AnalysisResult {
   topics: string[];
   action_items: string[];
   language: string | null;
+  customer_evaluation: string | null;
   created_at: string;
 }
 
@@ -49,6 +50,23 @@ async function uploadRecording(formData: FormData): Promise<AnalysisResult> {
     throw new Error(err.error ?? "فشل الرفع");
   }
   return res.json();
+}
+
+const EVAL_CONFIG: Record<string, { label: string; color: string }> = {
+  "مهتم": { label: "مهتم", color: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300" },
+  "غير_مهتم": { label: "غير مهتم", color: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300" },
+  "يحتاج_متابعة": { label: "يحتاج متابعة", color: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" },
+};
+
+function EvaluationBadge({ evaluation }: { evaluation: string | null }) {
+  if (!evaluation) return null;
+  const info = EVAL_CONFIG[evaluation];
+  if (!info) return null;
+  return (
+    <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold", info.color)}>
+      {info.label}
+    </span>
+  );
 }
 
 function SentimentBadge({ sentiment }: { sentiment: string | null }) {
@@ -85,7 +103,7 @@ function AnalysisCard({ item }: { item: AnalysisResult }) {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
           {item.phone && (
             <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full flex items-center gap-1">
               <Hash size={10} />
@@ -93,6 +111,7 @@ function AnalysisCard({ item }: { item: AnalysisResult }) {
             </span>
           )}
           <SentimentBadge sentiment={item.sentiment} />
+          <EvaluationBadge evaluation={item.customer_evaluation} />
         </div>
       </div>
 

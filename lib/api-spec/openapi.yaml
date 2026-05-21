@@ -56,6 +56,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/SyncResponse"
 
+  /sync/contacts:
+    post:
+      operationId: syncContacts
+      tags: [sync]
+      summary: Sync contacts from device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncContactsRequest"
+      responses:
+        "200":
+          description: Contacts sync result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncContactsResponse"
+
   /dashboard:
     get:
       operationId: getDashboard
@@ -361,6 +380,38 @@ components:
         - firstCallers
         - skipped
 
+    SyncContactItem:
+      type: object
+      properties:
+        phone:
+          type: string
+        name:
+          type: string
+      required:
+        - phone
+        - name
+
+    SyncContactsRequest:
+      type: object
+      properties:
+        contacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncContactItem"
+      required:
+        - contacts
+
+    SyncContactsResponse:
+      type: object
+      properties:
+        imported:
+          type: integer
+        total:
+          type: integer
+      required:
+        - imported
+        - total
+
     Call:
       type: object
       properties:
@@ -385,6 +436,16 @@ components:
           type: integer
         synced_at:
           type: string
+        analysis_id:
+          type: ["integer", "null"]
+        analysis_summary:
+          type: ["string", "null"]
+        analysis_sentiment:
+          type: ["string", "null"]
+        analysis_transcript:
+          type: ["string", "null"]
+        analysis_customer_evaluation:
+          type: ["string", "null"]
       required:
         - id
         - call_id

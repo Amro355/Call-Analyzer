@@ -1,7 +1,10 @@
 import { Layout } from "@/components/Layout";
 import { useGetCalls, useGetDevices, getGetCallsQueryKey } from "@workspace/api-client-react";
 import { useState } from "react";
-import { Search, Download, ChevronRight, ChevronLeft, UserPlus, PhoneIncoming } from "lucide-react";
+import {
+  Search, Download, ChevronRight, ChevronLeft, UserPlus, PhoneIncoming,
+  X, FileText, TrendingUp, TrendingDown, Minus, Sparkles,
+} from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 
@@ -12,11 +15,108 @@ const CALL_TYPES: Record<string, { label: string; color: string }> = {
   REJECTED: { label: "مرفوضة", color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400" },
 };
 
+const EVAL_CONFIG: Record<string, { label: string; color: string }> = {
+  "مهتم": { label: "مهتم", color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" },
+  "غير_مهتم": { label: "غير مهتم", color: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" },
+  "يحتاج_متابعة": { label: "متابعة", color: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" },
+};
+
 function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds}ث`;
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}د ${s}ث`;
+}
+
+function SentimentIcon({ sentiment }: { sentiment: string | null | undefined }) {
+  if (!sentiment) return null;
+  if (sentiment === "إيجابي") return <TrendingUp size={13} className="text-emerald-600" />;
+  if (sentiment === "سلبي") return <TrendingDown size={13} className="text-red-500" />;
+  return <Minus size={13} className="text-gray-400" />;
+}
+
+type CallRow = {
+  id: number;
+  call_id: string;
+  phone: string;
+  caller_name?: string | null;
+  type: string;
+  duration: number;
+  timestamp: string;
+  is_first_call: number;
+  device_id?: string | null;
+  analysis_id?: number | null;
+  analysis_summary?: string | null;
+  analysis_sentiment?: string | null;
+  analysis_transcript?: string | null;
+  analysis_customer_evaluation?: string | null;
+};
+
+function AnalysisModal({ call, onClose }: { call: CallRow; onClose: () => void }) {
+  const evalInfo = call.analysis_customer_evaluation
+    ? EVAL_CONFIG[call.analysis_customer_evaluation]
+    : null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
+      <div
+        className="bg-card border border-border rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between p-5 border-b border-border">
+          <div>
+            <p className="font-semibold text-foreground">{call.caller_name || "غير معروف"}</p>
+            <p className="text-xs text-muted-foreground font-mono mt-0.5">{call.phone}</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
+            <X size={18} className="text-muted-foreground" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="flex items-center gap-2 flex-wrap">
+            {call.analysis_sentiment && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-muted text-foreground">
+                <SentimentIcon sentiment={call.analysis_sentiment} />
+                {call.analysis_sentiment}
+              </span>
+            )}
+            {evalInfo && (
+              <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${evalInfo.color}`}>
+                {evalInfo.label}
+              </span>
+            )}
+          </div>
+
+          {call.analysis_summary && (
+            <div className="bg-primary/5 border border-primary/10 rounded-xl p-4">
+              <p className="text-xs font-semibold text-primary mb-2 flex items-center gap-1">
+                <Sparkles size={12} /> الملخص
+              </p>
+              <p className="text-sm text-foreground leading-relaxed">{call.analysis_summary}</p>
+            </div>
+          )}
+
+          {call.analysis_transcript && (
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground mb-2 flex items-center gap-1">
+                <FileText size={12} /> النص المفرَّغ
+              </p>
+              <div className="bg-muted/50 rounded-xl p-4 text-sm text-foreground leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto">
+                {call.analysis_transcript}
+              </div>
+            </div>
+          )}
+
+          {!call.analysis_id && (
+            <p className="text-center text-muted-foreground text-sm py-4">
+              لا يوجد تحليل ذكاء اصطناعي لهذه المكالمة بعد
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function CallsPage() {
@@ -27,6 +127,7 @@ export default function CallsPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
+  const [selectedCall, setSelectedCall] = useState<CallRow | null>(null);
 
   const params = {
     search: search || undefined,
@@ -73,6 +174,10 @@ export default function CallsPage() {
 
   return (
     <Layout title="جميع المكالمات">
+      {selectedCall && (
+        <AnalysisModal call={selectedCall} onClose={() => setSelectedCall(null)} />
+      )}
+
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2 mb-1">
           <button
@@ -185,6 +290,8 @@ export default function CallsPage() {
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">رقم الهاتف</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">النوع</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">المدة</th>
+                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">المشاعر</th>
+                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">تقييم العميل</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">التاريخ</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">الجهاز</th>
                 </tr>
@@ -193,20 +300,24 @@ export default function CallsPage() {
                 {isLoading
                   ? Array.from({ length: 8 }).map((_, i) => (
                       <tr key={i} className="border-b border-border/60">
-                        {Array.from({ length: 6 }).map((__, j) => (
+                        {Array.from({ length: 8 }).map((__, j) => (
                           <td key={j} className="px-4 py-3">
                             <div className="h-4 bg-muted rounded animate-pulse w-20" />
                           </td>
                         ))}
                       </tr>
                     ))
-                  : data?.calls?.map((call) => {
+                  : (data?.calls as CallRow[] | undefined)?.map((call) => {
                       const typeInfo = CALL_TYPES[call.type] ?? CALL_TYPES.INCOMING;
+                      const evalInfo = call.analysis_customer_evaluation
+                        ? EVAL_CONFIG[call.analysis_customer_evaluation]
+                        : null;
                       return (
                         <tr
                           key={call.id}
                           data-testid={`call-row-${call.id}`}
-                          className={`border-b border-border/60 hover:bg-muted/20 transition-colors ${call.is_first_call ? "bg-accent/20" : ""}`}
+                          onClick={() => setSelectedCall(call)}
+                          className={`border-b border-border/60 hover:bg-muted/20 transition-colors cursor-pointer ${call.is_first_call ? "bg-accent/20" : ""}`}
                         >
                           <td className="px-4 py-3 font-medium">
                             <span className="flex items-center gap-2">
@@ -225,6 +336,25 @@ export default function CallsPage() {
                             </span>
                           </td>
                           <td className="px-4 py-3 text-muted-foreground">{formatDuration(call.duration)}</td>
+                          <td className="px-4 py-3">
+                            {call.analysis_sentiment ? (
+                              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                <SentimentIcon sentiment={call.analysis_sentiment} />
+                                {call.analysis_sentiment}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground/30 text-xs">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            {evalInfo ? (
+                              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${evalInfo.color}`}>
+                                {evalInfo.label}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground/30 text-xs">—</span>
+                            )}
+                          </td>
                           <td className="px-4 py-3 text-muted-foreground text-xs">
                             {formatDistanceToNow(new Date(call.timestamp), { addSuffix: true, locale: ar })}
                           </td>

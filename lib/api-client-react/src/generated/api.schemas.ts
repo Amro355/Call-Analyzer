@@ -46,6 +46,20 @@ export interface SyncResponse {
   skipped: number;
 }
 
+export interface SyncContactItem {
+  phone: string;
+  name: string;
+}
+
+export interface SyncContactsRequest {
+  contacts: SyncContactItem[];
+}
+
+export interface SyncContactsResponse {
+  imported: number;
+  total: number;
+}
+
 export type CallType = (typeof CallType)[keyof typeof CallType];
 
 export const CallType = {
@@ -68,6 +82,16 @@ export interface Call {
   timestamp: string;
   is_first_call: number;
   synced_at: string;
+  /** @nullable */
+  analysis_id?: number | null;
+  /** @nullable */
+  analysis_summary?: string | null;
+  /** @nullable */
+  analysis_sentiment?: string | null;
+  /** @nullable */
+  analysis_transcript?: string | null;
+  /** @nullable */
+  analysis_customer_evaluation?: string | null;
 }
 
 export interface Device {

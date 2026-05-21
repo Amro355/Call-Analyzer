@@ -61,7 +61,7 @@ export default function SettingsScreen() {
   const [recordingUploading, setRecordingUploading] = useState(false);
   const [recordingMsg, setRecordingMsg] = useState("");
   const [recordingResult, setRecordingResult] = useState<{
-    summary?: string; sentiment?: string; topics?: string[]; action_items?: string[];
+    summary?: string; sentiment?: string; topics?: string[]; action_items?: string[]; customer_evaluation?: string | null;
   } | null>(null);
   const [folderUri, setFolderUri] = useState<string | null>(null);
   const [autoscan, setAutoscan] = useState(false);
@@ -711,6 +711,25 @@ export default function SettingsScreen() {
                     recordingResult.sentiment === "سلبي" ? { color: "#dc2626" } :
                     { color: "#64748b" }
                   ]}>{recordingResult.sentiment}</Text>
+                </View>
+              </View>
+            ) : null}
+            {recordingResult.customer_evaluation ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={s.cardSub}>تقييم العميل:</Text>
+                <View style={[s.sentimentBadge,
+                  recordingResult.customer_evaluation === "مهتم" ? { backgroundColor: "#d1fae5" } :
+                  recordingResult.customer_evaluation === "غير_مهتم" ? { backgroundColor: "#fee2e2" } :
+                  { backgroundColor: "#fef3c7" }
+                ]}>
+                  <Text style={[s.sentimentText,
+                    recordingResult.customer_evaluation === "مهتم" ? { color: "#065f46" } :
+                    recordingResult.customer_evaluation === "غير_مهتم" ? { color: "#dc2626" } :
+                    { color: "#92400e" }
+                  ]}>
+                    {recordingResult.customer_evaluation === "مهتم" ? "مهتم ✅" :
+                     recordingResult.customer_evaluation === "غير_مهتم" ? "غير مهتم ❌" : "يحتاج متابعة 🔄"}
+                  </Text>
                 </View>
               </View>
             ) : null}

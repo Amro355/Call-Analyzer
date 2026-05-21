@@ -1,4 +1,5 @@
 import "../lib/backgroundSync";
+import { startCallEndMonitoring } from "../lib/callEndDetector";
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -32,6 +33,11 @@ function RootLayoutNav() {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    const stop = startCallEndMonitoring();
+    return () => stop();
+  }, []);
+
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,

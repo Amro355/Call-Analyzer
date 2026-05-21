@@ -41,11 +41,16 @@ export const SyncCallsResponse = zod.object({
   skipped: zod.number(),
 });
 
+/**
+ * @summary Sync contacts from device
+ */
 export const SyncContactsBody = zod.object({
-  contacts: zod.array(zod.object({
-    phone: zod.string(),
-    name: zod.string(),
-  })),
+  contacts: zod.array(
+    zod.object({
+      phone: zod.string(),
+      name: zod.string(),
+    }),
+  ),
 });
 
 export const SyncContactsResponse = zod.object({
@@ -81,6 +86,11 @@ export const GetDashboardResponse = zod.object({
       timestamp: zod.string(),
       is_first_call: zod.number(),
       synced_at: zod.string(),
+      analysis_id: zod.number().nullish(),
+      analysis_summary: zod.string().nullish(),
+      analysis_sentiment: zod.string().nullish(),
+      analysis_transcript: zod.string().nullish(),
+      analysis_customer_evaluation: zod.string().nullish(),
     }),
   ),
   callTypeDistribution: zod.object({
@@ -112,11 +122,7 @@ export const GetCallsQueryParams = zod.object({
   date_from: zod.coerce.string().optional(),
   date_to: zod.coerce.string().optional(),
   search: zod.coerce.string().optional(),
-  first_only: zod.union([
-    zod.literal("true").transform(() => true as const),
-    zod.literal("false").transform(() => false as const),
-    zod.boolean(),
-  ]).optional(),
+  first_only: zod.coerce.boolean().optional(),
   page: zod.coerce.number().default(getCallsQueryPageDefault),
   limit: zod.coerce.number().default(getCallsQueryLimitDefault),
 });
@@ -134,6 +140,11 @@ export const GetCallsResponse = zod.object({
       timestamp: zod.string(),
       is_first_call: zod.number(),
       synced_at: zod.string(),
+      analysis_id: zod.number().nullish(),
+      analysis_summary: zod.string().nullish(),
+      analysis_sentiment: zod.string().nullish(),
+      analysis_transcript: zod.string().nullish(),
+      analysis_customer_evaluation: zod.string().nullish(),
     }),
   ),
   total: zod.number(),
@@ -241,6 +252,11 @@ export const GetContactHistoryResponse = zod.object({
       timestamp: zod.string(),
       is_first_call: zod.number(),
       synced_at: zod.string(),
+      analysis_id: zod.number().nullish(),
+      analysis_summary: zod.string().nullish(),
+      analysis_sentiment: zod.string().nullish(),
+      analysis_transcript: zod.string().nullish(),
+      analysis_customer_evaluation: zod.string().nullish(),
     }),
   ),
 });

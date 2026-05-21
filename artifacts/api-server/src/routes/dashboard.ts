@@ -75,10 +75,18 @@ router.get("/dashboard", async (req, res): Promise<void> => {
     )
     .all(todayStr) as Array<{ phone: string; name: string | null }>;
 
-  // Recent 10 calls
+  // Recent 10 calls with analysis data
   const recentCalls = db
     .prepare(
-      "SELECT * FROM calls ORDER BY timestamp DESC LIMIT 10",
+      `SELECT c.*,
+              ca.id as analysis_id,
+              ca.summary as analysis_summary,
+              ca.sentiment as analysis_sentiment,
+              ca.transcription as analysis_transcript,
+              ca.customer_evaluation as analysis_customer_evaluation
+       FROM calls c
+       LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
+       ORDER BY c.timestamp DESC LIMIT 10`,
     )
     .all();
 

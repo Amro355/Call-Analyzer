@@ -20,4 +20,14 @@ export interface Call {
   timestamp: string;
   is_first_call: number;
   synced_at: string;
+  /** @nullable */
+  analysis_id?: number | null;
+  /** @nullable */
+  analysis_summary?: string | null;
+  /** @nullable */
+  analysis_sentiment?: string | null;
+  /** @nullable */
+  analysis_transcript?: string | null;
+  /** @nullable */
+  analysis_customer_evaluation?: string | null;
 }

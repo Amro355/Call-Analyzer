@@ -87,10 +87,12 @@ function initSchema(db: Database.Database): void {
   `);
 
   // Migrations: add new columns to existing tables if they don't exist yet
-  try {
-    db.exec(`ALTER TABLE contacts ADD COLUMN callback_done INTEGER DEFAULT 0`);
-  } catch {
-    // Column already exists — safe to ignore
+  const migrations = [
+    `ALTER TABLE contacts ADD COLUMN callback_done INTEGER DEFAULT 0`,
+    `ALTER TABLE call_analysis ADD COLUMN customer_evaluation TEXT`,
+  ];
+  for (const sql of migrations) {
+    try { db.exec(sql); } catch { /* column already exists */ }
   }
 }
 
