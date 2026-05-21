@@ -4,7 +4,7 @@ import {
   type Call,
 } from "@workspace/api-client-react";
 import { Feather } from "@expo/vector-icons";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -54,6 +54,7 @@ const TYPE_FILTERS = [
 export default function CallsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("INCOMING");
   const [newCallersOnly, setNewCallersOnly] = useState(false);
@@ -178,9 +179,11 @@ export default function CallsScreen() {
   });
 
   const renderItem = ({ item }: { item: Call }) => (
-    <View
+    <TouchableOpacity
       style={s.row}
       testID={`call-row-${item.id}`}
+      activeOpacity={0.7}
+      onPress={() => router.push(`/call/${item.call_id ?? item.id}`)}
     >
       <View style={[s.iconCircle, { backgroundColor: getCallColor(item.type) + "18" }]}>
         <Feather name={getCallIcon(item.type)} size={18} color={getCallColor(item.type)} />
@@ -196,8 +199,11 @@ export default function CallsScreen() {
           {CALL_TYPE_LABELS[item.type]} · {formatDuration(item.duration)} · {item.phone}
         </Text>
       </View>
-      <Text style={s.time}>{timeAgo(item.timestamp)}</Text>
-    </View>
+      <View style={{ alignItems: "flex-end", gap: 4 }}>
+        <Text style={s.time}>{timeAgo(item.timestamp)}</Text>
+        <Feather name="chevron-left" size={14} color={colors.mutedForeground} />
+      </View>
+    </TouchableOpacity>
   );
 
   const totalPages = data ? Math.ceil(data.total / 30) : 1;
