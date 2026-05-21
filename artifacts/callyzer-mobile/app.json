@@ -39,7 +39,8 @@
       ],
       "expo-font",
       "expo-web-browser",
-      "./plugins/phoneStatePlugin"
+      "./plugins/phoneStatePlugin",
+      "./plugins/callMonitorPlugin"
     ],
     "updates": {
       "enabled": false

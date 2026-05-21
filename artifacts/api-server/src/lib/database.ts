@@ -90,7 +90,9 @@ function initSchema(db: Database.Database): void {
   const migrations = [
     `ALTER TABLE contacts ADD COLUMN callback_done INTEGER DEFAULT 0`,
     `ALTER TABLE call_analysis ADD COLUMN customer_evaluation TEXT`,
-    // Ensure only one analysis record per call_id (latest wins via INSERT OR REPLACE)
+    // Deduplicate call_analysis rows before creating UNIQUE index — keep the MAX(id) per call_id
+    `DELETE FROM call_analysis WHERE call_id IS NOT NULL AND id NOT IN (SELECT MAX(id) FROM call_analysis WHERE call_id IS NOT NULL GROUP BY call_id)`,
+    // Now safe to create UNIQUE index (no duplicates remain)
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_analysis_call_id_unique ON call_analysis(call_id) WHERE call_id IS NOT NULL`,
   ];
   for (const sql of migrations) {
