@@ -338,8 +338,10 @@ export default function HomeScreen() {
           </View>
         ) : (
           newCallersData?.calls?.slice(0, 5).map((call, idx) => (
-            <View
+            <TouchableOpacity
               key={call.id}
+              activeOpacity={0.7}
+              onPress={() => router.push(`/caller/${encodeURIComponent(call.phone)}` as never)}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -370,7 +372,7 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <Text style={{ fontSize: 11, color: colors.mutedForeground }}>{timeAgo(call.timestamp)}</Text>
-            </View>
+            </TouchableOpacity>
           ))
         )}
       </View>
