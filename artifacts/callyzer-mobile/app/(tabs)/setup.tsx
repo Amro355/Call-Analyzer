@@ -214,7 +214,7 @@ export default function SetupScreen() {
               size={16}
               color={testStatus === "ok" ? "#22c55e" : testStatus === "fail" ? "#ef4444" : colors.foreground}
             />
-            <Text style={[s.testBtnText, testStatus === "ok" && { color: "#22c55e" }, testStatus === "fail" && { color: "#ef4444" }]}>
+            <Text style={[s.testBtnText, testStatus === "ok" && { color: "#22c55e" }, testStatus === "fail" && { color: "#ef4444" }]}> 
               {testing ? "جارٍ الاتصال..." : testStatus === "ok" ? "الاتصال ناجح" : testStatus === "fail" ? "فشل الاتصال" : "اختبار الاتصال"}
             </Text>
           </TouchableOpacity>
@@ -252,7 +252,7 @@ export default function SetupScreen() {
           <Feather name="info" size={14} color={colors.accentForeground} />
           <Text style={s.infoText}>
             {Platform.OS === "android"
-              ? "يحتاج التطبيق إلى صلاحية READ_CALL_LOG لقراءة سجل المكالمات. هذه الصلاحية تتطلب نسخة التطوير (dev build) وليس Expo Go."
+              ? "يحتاج التطبيق إلى صلاحية READ_CALL_LOG لقراءة سجل المكالمات. هذه الصلاحية تتطلب نسخة تطوير (Dev Build) أو APK مخصص، وليس Expo Go."
               : "قراءة سجل المكالمات متاحة على Android فقط."}
           </Text>
         </View>
