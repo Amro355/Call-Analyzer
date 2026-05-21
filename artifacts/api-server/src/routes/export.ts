@@ -101,6 +101,77 @@ router.get("/export/csv", async (req, res): Promise<void> => {
   res.send("\uFEFF" + csv); // BOM for Excel UTF-8
 });
 
+router.get("/export/new-callers-csv", async (req, res): Promise<void> => {
+  const db = getDb();
+
+  const conditions: string[] = ["c.is_first_call = 1"];
+  const args: (string | number | boolean)[] = [];
+
+  const { device_id, date_from, date_to } = req.query as Record<string, string>;
+
+  if (device_id) {
+    conditions.push("c.device_id = ?");
+    args.push(device_id);
+  }
+  if (date_from) {
+    conditions.push("c.timestamp >= ?");
+    args.push(date_from);
+  }
+  if (date_to) {
+    const normalizedTo = date_to.length === 10 ? `${date_to}T23:59:59.999Z` : date_to;
+    conditions.push("c.timestamp <= ?");
+    args.push(normalizedTo);
+  }
+
+  const where = `WHERE ${conditions.join(" AND ")}`;
+
+  const calls = db
+    .prepare(
+      `SELECT c.phone, c.timestamp, c.duration,
+              ca.summary as analysis_summary,
+              ca.customer_evaluation as analysis_customer_evaluation
+       FROM calls c
+       LEFT JOIN (
+         SELECT * FROM call_analysis
+         WHERE id IN (SELECT MAX(id) FROM call_analysis GROUP BY call_id)
+       ) ca ON ca.call_id = c.call_id
+       ${where}
+       ORDER BY c.timestamp DESC`,
+    )
+    .all(...args) as Array<Record<string, unknown>>;
+
+  const evalMap: Record<string, string> = {
+    "مهتم": "مهتم",
+    "غير_مهتم": "غير مهتم",
+    "يحتاج_متابعة": "يحتاج متابعة",
+  };
+
+  const headers = ["الرقم", "الوقت", "المدة (ثانية)", "الملخص", "التقييم"];
+
+  const rows = calls.map((c) => [
+    c.phone,
+    c.timestamp,
+    c.duration,
+    c.analysis_summary ?? "",
+    evalMap[c.analysis_customer_evaluation as string] ?? "",
+  ]);
+
+  const csv = [headers, ...rows]
+    .map((row) =>
+      row
+        .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
+        .join(","),
+    )
+    .join("\n");
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="new-callers-${new Date().toISOString().split("T")[0]}.csv"`,
+  );
+  res.send("\uFEFF" + csv);
+});
+
 router.post("/export/sheets", async (req, res): Promise<void> => {
   const result = await exportAllCallsToSheet();
   res.json(ExportToSheetsResponse.parse(result));

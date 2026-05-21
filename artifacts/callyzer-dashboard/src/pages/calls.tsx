@@ -1,6 +1,7 @@
 import { Layout } from "@/components/Layout";
 import { useGetCalls, useGetDevices, getGetCallsQueryKey } from "@workspace/api-client-react";
 import { useState, useRef } from "react";
+import { useSearch } from "wouter";
 import {
   Search, Download, ChevronRight, ChevronLeft, UserPlus, PhoneIncoming,
   X, FileText, TrendingUp, TrendingDown, Minus, Sparkles, RefreshCw, Upload,
@@ -121,10 +122,14 @@ function AnalysisModal({ call, onClose }: { call: CallRow; onClose: () => void }
 }
 
 export default function CallsPage() {
+  const search_ = useSearch();
+  const urlParams = new URLSearchParams(search_);
+  const initialFirstOnly = urlParams.get("first_only") === "true";
+
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [deviceFilter, setDeviceFilter] = useState("");
-  const [firstOnly, setFirstOnly] = useState(false);
+  const [firstOnly, setFirstOnly] = useState(initialFirstOnly);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
@@ -193,6 +198,14 @@ export default function CallsPage() {
       setRetryingCallId(null);
     }
   }
+
+  const handleExportNewCallersCsv = () => {
+    const q = new URLSearchParams();
+    if (deviceFilter) q.set("device_id", deviceFilter);
+    if (dateFrom) q.set("date_from", dateFrom);
+    if (dateTo) q.set("date_to", dateTo);
+    window.open(`/api/export/new-callers-csv?${q.toString()}`, "_blank");
+  };
 
   async function handleRetryFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -338,6 +351,15 @@ export default function CallsPage() {
             />
             <span>متصلون جدد فقط</span>
           </label>
+
+          <button
+            data-testid="export-new-callers-csv-btn"
+            onClick={handleExportNewCallersCsv}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:opacity-90 transition-opacity"
+          >
+            <UserPlus size={14} />
+            تصدير المتصلين الجدد
+          </button>
 
           <button
             data-testid="export-csv-btn"

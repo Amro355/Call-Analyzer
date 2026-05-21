@@ -1,5 +1,6 @@
 import { Layout } from "@/components/Layout";
 import { useGetDashboard, useExportToSheets } from "@workspace/api-client-react";
+import { Link } from "wouter";
 import {
   PhoneIncoming,
   PhoneMissed,
@@ -173,6 +174,8 @@ export default function DashboardPage() {
             value={isLoading ? "…" : String(stats?.newCallersToday ?? 0)}
             icon={<UserPlus size={18} />}
             color="text-blue-500"
+            linkTo="/calls?first_only=true"
+            linkLabel="عرض التفاصيل"
           />
           <KpiCard
             testId="kpi-avg-duration"
@@ -319,6 +322,8 @@ function KpiCard({
   trendLabel,
   color,
   testId,
+  linkTo,
+  linkLabel,
 }: {
   title: string;
   value: string;
@@ -327,6 +332,8 @@ function KpiCard({
   trendLabel?: string;
   color: string;
   testId: string;
+  linkTo?: string;
+  linkLabel?: string;
 }) {
   return (
     <div
@@ -350,6 +357,16 @@ function KpiCard({
           </span>
           {trendLabel && <span>{trendLabel}</span>}
         </div>
+      )}
+      {linkTo && linkLabel && (
+        <Link
+          href={linkTo}
+          data-testid={`${testId}-link`}
+          className="inline-flex items-center gap-1 mt-2 text-xs text-primary hover:underline font-medium"
+        >
+          {linkLabel}
+          <ExternalLink size={10} />
+        </Link>
       )}
     </div>
   );
