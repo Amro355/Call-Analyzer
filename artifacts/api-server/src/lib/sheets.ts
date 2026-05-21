@@ -133,6 +133,40 @@ async function ensureSpreadsheet(client: SheetsClient): Promise<string> {
   return newId;
 }
 
+// ---------- Migration: add missing columns to existing المكالمات sheet ----------
+
+export async function migrateCallsSheetHeaders(client: SheetsClient, sheetId: string): Promise<void> {
+  try {
+    const resp = await client.spreadsheets.values.get({ spreadsheetId: sheetId, range: "المكالمات!1:1" });
+    const existingHeaders: string[] = (resp.data.values?.[0] ?? []) as string[];
+
+    const missing: Array<{ col: number; header: string }> = [];
+    CALLS_HEADERS.forEach((h, i) => {
+      if (existingHeaders[i] !== h) missing.push({ col: i, header: h });
+    });
+
+    if (missing.length === 0) return; // already up-to-date
+
+    const metaResp = await client.spreadsheets.get({ spreadsheetId: sheetId });
+    const callsSheet = metaResp.data.sheets?.find((s) => s.properties?.title === "المكالمات");
+    const sheetGid = callsSheet?.properties?.sheetId ?? 0;
+
+    // Write only the missing/mismatched header cells
+    const requests = missing.map(({ col, header }) => ({
+      updateCells: {
+        range: { sheetId: sheetGid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: col, endColumnIndex: col + 1 },
+        rows: [{ values: [{ userEnteredValue: { stringValue: header } }] }],
+        fields: "userEnteredValue",
+      },
+    }));
+
+    await client.spreadsheets.batchUpdate({ spreadsheetId: sheetId, requestBody: { requests } });
+    logger.info({ migrated: missing.map((m) => m.header) }, "Migrated المكالمات sheet headers");
+  } catch (err) {
+    logger.warn({ err }, "migrateCallsSheetHeaders failed (non-critical)");
+  }
+}
+
 // ---------- Analysis sheet ----------
 
 export async function appendAnalysisToSheet(rows: AnalysisSheetRow[]): Promise<void> {
@@ -293,6 +327,9 @@ export async function appendCallsToSheet(calls: SheetRow[]): Promise<void> {
 
   const client = await getClient();
   const sheetId = await ensureSpreadsheet(client);
+
+  // Migrate existing sheet headers if needed (add analysis columns I/J/K)
+  await migrateCallsSheetHeaders(client, sheetId);
 
   await client.spreadsheets.values.append({
     spreadsheetId: sheetId,

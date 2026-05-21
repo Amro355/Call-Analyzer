@@ -1,5 +1,5 @@
 import "../lib/backgroundSync";
-import { startCallEndMonitoring } from "../lib/callEndDetector";
+import { startCallEndMonitoring, CALL_MONITOR_ENABLED_KEY } from "../lib/callEndDetector";
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -34,8 +34,15 @@ function RootLayoutNav() {
 
 export default function RootLayout() {
   useEffect(() => {
-    const stop = startCallEndMonitoring();
-    return () => stop();
+    let stop: (() => void) | null = null;
+    // Respect user's monitoring toggle — default enabled on first install
+    AsyncStorage.getItem(CALL_MONITOR_ENABLED_KEY).then((v) => {
+      const enabled = v === null ? true : v === "true"; // default: enabled
+      if (enabled) {
+        stop = startCallEndMonitoring();
+      }
+    });
+    return () => { stop?.(); };
   }, []);
 
   const [fontsLoaded, fontError] = useFonts({

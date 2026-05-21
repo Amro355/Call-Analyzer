@@ -21,18 +21,24 @@ async function runPostCallSync(): Promise<void> {
   if (_syncInProgress) return;
   _syncInProgress = true;
   try {
+    // 1. Sync call log — always runs when monitoring is enabled
     const syncResult = await syncCallLog();
     const latestCallId = syncResult.latestCallId;
-    if (await isAutoscanEnabled()) {
-      const result = await uploadLatestRecording(latestCallId);
-      if (result.success) {
-        await persistLastUploadTime(Date.now());
-      } else if (result.error) {
+
+    // 2. Upload latest recording — always runs (autoscan is for periodic batch, not real-time)
+    const result = await uploadLatestRecording(latestCallId);
+    if (result.success) {
+      await persistLastUploadTime(Date.now());
+    } else if (result.error) {
+      // Only count as failure if there was an actual error (not "already uploaded")
+      if (!result.error.includes("already") && !result.error.includes("لا توجد")) {
         await incrementFailedUploadCount();
       }
+      console.warn("[callEndDetector] upload result:", result.error);
     }
   } catch (err) {
     console.warn("[callEndDetector] post-call sync error:", err);
+    await incrementFailedUploadCount();
   } finally {
     _syncInProgress = false;
   }
