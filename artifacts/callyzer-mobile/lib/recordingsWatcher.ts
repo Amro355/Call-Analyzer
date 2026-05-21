@@ -6,6 +6,8 @@ import { SERVER_URL_KEY } from "./callSync";
 export const RECORDINGS_FOLDER_URI_KEY = "callyzer_recordings_folder_uri";
 export const UPLOADED_RECORDINGS_KEY = "callyzer_uploaded_recordings";
 export const RECORDINGS_AUTOSCAN_KEY = "callyzer_recordings_autoscan";
+export const LAST_UPLOAD_TS_KEY = "callyzer_last_upload_ts";
+export const FAILED_UPLOAD_COUNT_KEY = "callyzer_failed_upload_count";
 
 const AUDIO_EXTENSIONS = [".mp3", ".m4a", ".wav", ".aac", ".ogg", ".amr", ".3gp", ".mp4"];
 
@@ -252,4 +254,28 @@ export async function isAutoscanEnabled(): Promise<boolean> {
 
 export async function setAutoscanEnabled(enabled: boolean): Promise<void> {
   await AsyncStorage.setItem(RECORDINGS_AUTOSCAN_KEY, enabled ? "true" : "false");
+}
+
+export async function persistLastUploadTime(ts: number): Promise<void> {
+  await AsyncStorage.setItem(LAST_UPLOAD_TS_KEY, String(ts));
+}
+
+export async function getLastUploadTime(): Promise<number | null> {
+  const v = await AsyncStorage.getItem(LAST_UPLOAD_TS_KEY);
+  return v ? parseInt(v, 10) : null;
+}
+
+export async function incrementFailedUploadCount(): Promise<void> {
+  const raw = await AsyncStorage.getItem(FAILED_UPLOAD_COUNT_KEY);
+  const count = raw ? parseInt(raw, 10) : 0;
+  await AsyncStorage.setItem(FAILED_UPLOAD_COUNT_KEY, String(count + 1));
+}
+
+export async function getFailedUploadCount(): Promise<number> {
+  const raw = await AsyncStorage.getItem(FAILED_UPLOAD_COUNT_KEY);
+  return raw ? parseInt(raw, 10) : 0;
+}
+
+export async function resetFailedUploadCount(): Promise<void> {
+  await AsyncStorage.setItem(FAILED_UPLOAD_COUNT_KEY, "0");
 }

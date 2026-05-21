@@ -292,6 +292,7 @@ export default function CallsPage() {
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">المدة</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">المشاعر</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">تقييم العميل</th>
+                  <th className="text-right px-4 py-3 font-medium text-muted-foreground max-w-[200px]">الملخص</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">التاريخ</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">الجهاز</th>
                 </tr>
@@ -350,6 +351,17 @@ export default function CallsPage() {
                             {evalInfo ? (
                               <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${evalInfo.color}`}>
                                 {evalInfo.label}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground/30 text-xs">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 max-w-[200px]">
+                            {call.analysis_summary ? (
+                              <span className="text-xs text-muted-foreground line-clamp-2 leading-relaxed" title={call.analysis_summary}>
+                                {call.analysis_summary.length > 80
+                                  ? call.analysis_summary.slice(0, 80) + "…"
+                                  : call.analysis_summary}
                               </span>
                             ) : (
                               <span className="text-muted-foreground/30 text-xs">—</span>

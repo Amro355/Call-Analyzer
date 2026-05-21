@@ -35,8 +35,17 @@ import {
   scanAndUploadNewRecordings,
   isAutoscanEnabled,
   setAutoscanEnabled,
+  getLastUploadTime,
+  getFailedUploadCount,
+  resetFailedUploadCount,
   type ScanResult,
 } from "../../lib/recordingsWatcher";
+import {
+  startCallEndMonitoring,
+  stopCallEndMonitoring,
+  isCallEndMonitoringActive,
+  CALL_MONITOR_ENABLED_KEY,
+} from "../../lib/callEndDetector";
 
 const INTERVALS = [
   { label: "كل 15 دقيقة", value: 15 },
@@ -68,6 +77,9 @@ export default function SettingsScreen() {
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState("");
   const [lastScanResult, setLastScanResult] = useState<ScanResult | null>(null);
+  const [monitorEnabled, setMonitorEnabled] = useState(false);
+  const [lastUploadTime, setLastUploadTime] = useState<string | null>(null);
+  const [failedUploads, setFailedUploads] = useState(0);
 
   useEffect(() => {
     async function loadState() {
@@ -89,9 +101,38 @@ export default function SettingsScreen() {
       ]);
       setFolderUri(storedFolder);
       setAutoscan(autoOn);
+
+      // Load call monitoring telemetry
+      const monitorOn = await AsyncStorage.getItem(CALL_MONITOR_ENABLED_KEY);
+      setMonitorEnabled(monitorOn === "true" || isCallEndMonitoringActive());
+      const [lastUpTs, failedCount] = await Promise.all([
+        getLastUploadTime(),
+        getFailedUploadCount(),
+      ]);
+      if (lastUpTs) setLastUploadTime(new Date(lastUpTs).toLocaleString("ar"));
+      setFailedUploads(failedCount);
     }
     loadState();
   }, []);
+
+  async function toggleMonitoring(value: boolean) {
+    await AsyncStorage.setItem(CALL_MONITOR_ENABLED_KEY, value ? "true" : "false");
+    if (value) {
+      startCallEndMonitoring();
+      setMonitorEnabled(true);
+      showMsg("✓ تم تفعيل مراقبة نهاية المكالمة");
+    } else {
+      stopCallEndMonitoring();
+      setMonitorEnabled(false);
+      showMsg("تم إيقاف مراقبة نهاية المكالمة");
+    }
+  }
+
+  async function handleResetFailedUploads() {
+    await resetFailedUploadCount();
+    setFailedUploads(0);
+    showMsg("تم إعادة تعيين عداد الأخطاء");
+  }
 
   async function handlePickFolder() {
     try {
@@ -423,35 +464,58 @@ export default function SettingsScreen() {
         </View>
       )}
 
-      {/* Real-time call monitoring status card */}
+      {/* Real-time call monitoring — interactive toggle + live telemetry */}
       <Text style={s.section}>مراقبة المكالمات اللحظية</Text>
       <View style={s.card}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <View style={{
-            width: 36, height: 36, borderRadius: 10,
-            backgroundColor: "#10b981" + "20",
-            alignItems: "center", justifyContent: "center",
-          }}>
-            <Feather name="activity" size={17} color="#10b981" />
-          </View>
+        <View style={s.row}>
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Feather
+                name="activity"
+                size={15}
+                color={monitorEnabled ? "#10b981" : colors.mutedForeground}
+              />
               <Text style={s.rowLabel}>كاشف نهاية المكالمة</Text>
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#10b981" }} />
+              <View style={{
+                width: 8, height: 8, borderRadius: 4,
+                backgroundColor: monitorEnabled ? "#10b981" : colors.muted,
+              }} />
             </View>
             <Text style={s.rowSub}>
-              يرصد انتهاء المكالمة تلقائياً ويرفع التسجيل للتحليل فور عودة التطبيق للواجهة
+              {monitorEnabled ? "يعمل — يرصد انتهاء كل مكالمة ويرفع التسجيل للتحليل" : "متوقف"}
             </Text>
           </View>
+          <Switch
+            value={monitorEnabled}
+            onValueChange={toggleMonitoring}
+            trackColor={{ false: colors.muted, true: "#10b981" }}
+            thumbColor={monitorEnabled ? "#ffffff" : colors.mutedForeground}
+          />
         </View>
-        {folderUri ? (
-          <View style={[s.msgBox, { marginTop: 10, backgroundColor: "#10b981" + "15" }]}>
-            <Text style={[s.msgText, { color: "#065f46" }]}>
-              ✓ مجلد التسجيلات مضبوط — سيتم الرفع التلقائي بعد كل مكالمة
-            </Text>
-          </View>
-        ) : (
-          <View style={[s.msgBox, { marginTop: 10, backgroundColor: "#f59e0b" + "15" }]}>
+
+        {/* Telemetry row */}
+        <View style={{ marginTop: 10, gap: 6 }}>
+          {lastUploadTime && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Feather name="upload-cloud" size={13} color={colors.mutedForeground} />
+              <Text style={s.rowSub}>آخر رفع: {lastUploadTime}</Text>
+            </View>
+          )}
+          {failedUploads > 0 && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Feather name="alert-circle" size={13} color="#f59e0b" />
+              <Text style={[s.rowSub, { color: "#92400e" }]}>
+                رفع فاشل: {failedUploads} مرة
+              </Text>
+              <TouchableOpacity onPress={handleResetFailedUploads}>
+                <Text style={{ fontSize: 11, color: colors.primary }}>إعادة تعيين</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
+        {!folderUri && monitorEnabled && (
+          <View style={[s.msgBox, { marginTop: 10, backgroundColor: "#f59e0b15" }]}>
             <Text style={[s.msgText, { color: "#78350f" }]}>
               ⚠ اختر مجلد تسجيلات Cube ACR أدناه لتفعيل الرفع التلقائي
             </Text>
