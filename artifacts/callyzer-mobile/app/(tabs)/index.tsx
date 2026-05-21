@@ -199,11 +199,14 @@ export default function HomeScreen() {
                   borderColor: "rgba(255,255,255,0.5)",
                 }}
               >
-                <Text style={{
-                  fontSize: 11,
-                  fontWeight: period === p.key ? "700" : "500",
-                  color: period === p.key ? "#fff" : "rgba(255,255,255,0.7)",
-                }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 11,
+                    fontWeight: period === p.key ? "700" : "500",
+                    color: period === p.key ? "#fff" : "rgba(255,255,255,0.7)",
+                  }}
+                >
                   {p.label}
                 </Text>
               </TouchableOpacity>
