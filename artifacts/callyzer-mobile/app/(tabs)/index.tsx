@@ -35,15 +35,77 @@ function timeAgo(iso: string): string {
   return `${m}د`;
 }
 
+type PeriodKey = "today" | "yesterday" | "last_week" | "this_month" | "last_month" | "month_before";
+
+const PERIODS: { key: PeriodKey; label: string }[] = [
+  { key: "today",        label: "اليوم"         },
+  { key: "yesterday",    label: "أمس"            },
+  { key: "last_week",    label: "الأسبوع الماضي" },
+  { key: "this_month",   label: "هذا الشهر"      },
+  { key: "last_month",   label: "الشهر الماضي"   },
+  { key: "month_before", label: "قبل شهرين"      },
+];
+
+function getPeriodRange(period: PeriodKey): { date_from: string; date_to: string } {
+  const now = new Date();
+  const y = now.getFullYear();
+  const mo = now.getMonth();
+  const d = now.getDate();
+
+  const toISO = (dt: Date) => dt.toISOString();
+  const dayStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+  const dayEnd   = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+
+  switch (period) {
+    case "today": {
+      const s = new Date(y, mo, d);
+      return { date_from: toISO(dayStart(s)), date_to: toISO(dayEnd(s)) };
+    }
+    case "yesterday": {
+      const s = new Date(y, mo, d - 1);
+      return { date_from: toISO(dayStart(s)), date_to: toISO(dayEnd(s)) };
+    }
+    case "last_week": {
+      const todayDay = now.getDay();
+      const lastSun = new Date(y, mo, d - todayDay - 7);
+      const lastSat = new Date(y, mo, d - todayDay - 1);
+      return { date_from: toISO(dayStart(lastSun)), date_to: toISO(dayEnd(lastSat)) };
+    }
+    case "this_month": {
+      const s = new Date(y, mo, 1);
+      const e = new Date(y, mo, d);
+      return { date_from: toISO(dayStart(s)), date_to: toISO(dayEnd(e)) };
+    }
+    case "last_month": {
+      const s = new Date(y, mo - 1, 1);
+      const e = new Date(y, mo, 0);
+      return { date_from: toISO(dayStart(s)), date_to: toISO(dayEnd(e)) };
+    }
+    case "month_before": {
+      const s = new Date(y, mo - 2, 1);
+      const e = new Date(y, mo - 1, 0);
+      return { date_from: toISO(dayStart(s)), date_to: toISO(dayEnd(e)) };
+    }
+  }
+}
+
 export default function HomeScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { data, isLoading, refetch, isFetching } = useGetDashboard();
 
-  const newCallersParams = { first_only: true as const, limit: 5 };
+  const [period, setPeriod] = useState<PeriodKey>("today");
+  const { date_from, date_to } = getPeriodRange(period);
+
+  const newCallersParams = { first_only: true as const, limit: 5, date_from, date_to };
   const { data: newCallersData } = useGetCalls(newCallersParams, {
     query: { queryKey: getGetCallsQueryKey(newCallersParams) },
+  });
+
+  const allCallsParams = { limit: 1 as const, date_from, date_to };
+  const { data: allCallsData } = useGetCalls(allCallsParams, {
+    query: { queryKey: getGetCallsQueryKey(allCallsParams) },
   });
 
   const [lastSyncDisplay, setLastSyncDisplay] = useState<string | null>(null);
@@ -64,8 +126,8 @@ export default function HomeScreen() {
   }, []);
 
   const totalNewCallers = (newCallersData as any)?.total ?? 0;
-  const newCallersToday = data?.newCallersToday ?? 0;
-  const newCallersLast24h = data?.newCallersLast24h ?? 0;
+  const totalAllCalls = (allCallsData as any)?.total ?? 0;
+  const newCallersRate = totalAllCalls > 0 ? Math.round((totalNewCallers / totalAllCalls) * 100) : 0;
 
   if (isLoading) {
     return (
@@ -113,6 +175,40 @@ export default function HomeScreen() {
             backgroundColor: "rgba(255,255,255,0.08)",
           }} />
 
+          {/* ── شريط الفترات ── */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 6, paddingBottom: 14 }}
+            style={{ marginHorizontal: -4 }}
+          >
+            {PERIODS.map((p) => (
+              <TouchableOpacity
+                key={p.key}
+                onPress={() => setPeriod(p.key)}
+                testID={`period-${p.key}`}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 5,
+                  borderRadius: 20,
+                  backgroundColor: period === p.key
+                    ? "rgba(255,255,255,0.28)"
+                    : "rgba(255,255,255,0.10)",
+                  borderWidth: period === p.key ? 1 : 0,
+                  borderColor: "rgba(255,255,255,0.5)",
+                }}
+              >
+                <Text style={{
+                  fontSize: 11,
+                  fontWeight: period === p.key ? "700" : "500",
+                  color: period === p.key ? "#fff" : "rgba(255,255,255,0.7)",
+                }}>
+                  {p.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
             <View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 }}>
@@ -130,7 +226,7 @@ export default function HomeScreen() {
                 {totalNewCallers}
               </Text>
               <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.65)", marginTop: 2 }}>
-                إجمالي المتصلين الجدد في السجل
+                {PERIODS.find(p => p.key === period)?.label ?? ""}
               </Text>
             </View>
 
@@ -139,21 +235,23 @@ export default function HomeScreen() {
                 backgroundColor: "rgba(255,255,255,0.15)",
                 borderRadius: 12, padding: 10, minWidth: 72, alignItems: "center",
               }}>
-                <Text style={{ fontSize: 20, fontWeight: "700", color: "#fff" }}>{newCallersToday}</Text>
-                <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.7)", marginTop: 1 }}>اليوم</Text>
+                <Text style={{ fontSize: 20, fontWeight: "700", color: "#fff" }}>{totalNewCallers}</Text>
+                <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.7)", marginTop: 1 }}>جديد</Text>
               </View>
               <View style={{
                 backgroundColor: "rgba(255,255,255,0.15)",
                 borderRadius: 12, padding: 10, minWidth: 72, alignItems: "center",
               }}>
-                <Text style={{ fontSize: 20, fontWeight: "700", color: "#fff" }}>{newCallersLast24h}</Text>
-                <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.7)", marginTop: 1 }}>آخر 24س</Text>
+                <Text style={{ fontSize: 20, fontWeight: "700", color: "#fff" }}>{newCallersRate}%</Text>
+                <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.7)", marginTop: 1 }}>من الكل</Text>
               </View>
             </View>
           </View>
 
           <TouchableOpacity
-            onPress={() => router.push("/(tabs)/calls?first_only=true" as any)}
+            onPress={() => router.push(
+              `/(tabs)/calls?first_only=true&date_from=${encodeURIComponent(date_from)}&date_to=${encodeURIComponent(date_to)}` as any
+            )}
             style={{
               marginTop: 16,
               backgroundColor: "rgba(255,255,255,0.18)",
@@ -227,7 +325,7 @@ export default function HomeScreen() {
           <Text style={{ fontSize: 15, fontWeight: "700", color: colors.foreground }}>
             آخر المتصلين الجدد
           </Text>
-          <TouchableOpacity onPress={() => router.push("/(tabs)/calls?first_only=true" as any)} testID="see-all-btn">
+          <TouchableOpacity onPress={() => router.push(`/(tabs)/calls?first_only=true&date_from=${encodeURIComponent(date_from)}&date_to=${encodeURIComponent(date_to)}` as any)} testID="see-all-btn">
             <Text style={{ fontSize: 12, color: colors.primary, fontWeight: "500" }}>عرض الكل</Text>
           </TouchableOpacity>
         </View>
