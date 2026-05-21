@@ -35,32 +35,35 @@ async function runPostCallSync(): Promise<void> {
     // 2. Read latest call info locally (no server round-trip yet)
     const latestCallInfo = await getLatestCallInfo();
 
-    // 3. Ask server if this phone is a first-time caller
-    let isNewCaller = true; // safe default: assume new so we never silently skip a real new caller
-    if (latestCallInfo) {
+    // 3. In "new callers only" mode: pre-check via check-new to avoid syncing known callers at all
+    if (newCallersOnly && latestCallInfo) {
       const { newPhones } = await checkNewCallers([latestCallInfo.phone]);
-      isNewCaller = newPhones.includes(latestCallInfo.phone);
+      const isKnownCaller = !newPhones.includes(latestCallInfo.phone);
+      if (isKnownCaller) {
+        // Known caller — skip call log upload AND recording entirely
+        updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
+        return;
+      }
     }
 
-    // 4. Apply mode logic
-    if (newCallersOnly && !isNewCaller) {
-      // Known caller in "new callers only" mode — skip call log upload AND recording entirely
-      updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
-      return;
-    }
-
-    // 5. Sync call log to server (new caller always; known caller only in "all calls" mode)
+    // 4. Sync call log to server (reached here = new caller OR "all calls" mode)
     updateForegroundServiceStatus("جارٍ مزامنة سجل المكالمة...");
     const syncResult = await syncCallLog();
+    const latestCallId = syncResult.latestCallId ?? latestCallInfo?.call_id;
 
-    if (!isNewCaller) {
-      // "All calls" mode + known caller — call log synced, skip recording upload
+    // 5. Use server's newCallerCallIds as the authoritative source for recording decision
+    const newCallerCallIds = syncResult.newCallerCallIds ?? [];
+    const confirmedNewCaller = latestCallId
+      ? newCallerCallIds.includes(latestCallId)
+      : false;
+
+    if (!confirmedNewCaller) {
+      // Server did not confirm this as a new caller — skip recording (call log already synced)
       updateForegroundServiceStatus("يعمل — يرصد نهاية المكالمات");
       return;
     }
 
-    // 6. New caller → upload recording for Whisper/GPT analysis
-    const latestCallId = syncResult.latestCallId ?? latestCallInfo?.call_id;
+    // 6. Confirmed new caller by server → upload recording for Whisper/GPT analysis
     updateForegroundServiceStatus("متصل جديد — جارٍ رفع التسجيل للتحليل...");
     const result = await uploadLatestRecording(latestCallId, true);
     if (result.success) {

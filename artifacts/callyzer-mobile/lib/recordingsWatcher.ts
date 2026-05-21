@@ -1,7 +1,7 @@
 import * as FileSystem from "expo-file-system/legacy";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
-import { SERVER_URL_KEY } from "./callSync";
+import { SERVER_URL_KEY, NEW_CALLERS_ONLY_KEY } from "./callSync";
 
 export const RECORDINGS_FOLDER_URI_KEY = "callyzer_recordings_folder_uri";
 export const UPLOADED_RECORDINGS_KEY = "callyzer_uploaded_recordings";
@@ -93,7 +93,12 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
     return result;
   }
 
-  const serverUrl = await AsyncStorage.getItem(SERVER_URL_KEY);
+  const [serverUrl, newCallersOnlyVal] = await Promise.all([
+    AsyncStorage.getItem(SERVER_URL_KEY),
+    AsyncStorage.getItem(NEW_CALLERS_ONLY_KEY),
+  ]);
+  const newCallersOnly = newCallersOnlyVal === null ? true : newCallersOnlyVal === "true";
+
   if (!serverUrl) {
     result.errors.push("لم يتم تحديد رابط الخادم");
     return result;
@@ -142,8 +147,14 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
       const phone = extractPhoneFromFilename(filename);
       if (phone) formData.append("phone", phone);
 
+      const uploadHeaders: Record<string, string> = {};
+      if (newCallersOnly) {
+        uploadHeaders["X-New-Callers-Only"] = "true";
+      }
+
       const resp = await fetch(`${serverUrl.replace(/\/$/, "")}/api/analysis/upload`, {
         method: "POST",
+        headers: uploadHeaders,
         body: formData,
       });
 

@@ -176,11 +176,19 @@ router.post(
     const buffer = req.file.buffer;
     const newCallersOnly = req.headers["x-new-callers-only"] === "true";
 
-    // Guard: if "new callers only" mode is on, skip analysis for returning callers
-    if (newCallersOnly && call_id) {
+    // Guard (fail-closed): in "new callers only" mode, skip unless call_id resolves to is_first_call=1.
+    // Missing call_id → skip (cannot confirm new-caller status).
+    // Unknown call_id → skip (not yet synced = not confirmed new).
+    if (newCallersOnly) {
+      if (!call_id) {
+        res.status(200).json({ skipped: true, reason: "no_call_id" });
+        return;
+      }
       const db = getDb();
-      const callRow = db.prepare("SELECT is_first_call FROM calls WHERE call_id = ?").get(call_id) as { is_first_call: number } | undefined;
-      if (callRow && callRow.is_first_call !== 1) {
+      const callRow = db
+        .prepare("SELECT is_first_call FROM calls WHERE call_id = ?")
+        .get(call_id) as { is_first_call: number } | undefined;
+      if (!callRow || callRow.is_first_call !== 1) {
         res.status(200).json({ skipped: true, reason: "not_new_caller" });
         return;
       }
