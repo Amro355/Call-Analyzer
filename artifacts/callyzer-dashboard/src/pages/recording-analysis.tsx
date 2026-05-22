@@ -41,6 +41,8 @@ interface AnalysisResult {
   customer_evaluation: string | null;
   status: "pending" | "done" | "failed";
   error_message: string | null;
+  audio_object_path: string | null;
+  has_stored_audio?: boolean;
   created_at: string;
 }
 
@@ -74,6 +76,16 @@ async function retryAnalysis(call_id: string, file: File): Promise<void> {
     const err = await res.json().catch(() => ({ error: "فشل إعادة المحاولة" }));
     throw new Error(err.error ?? "فشل إعادة المحاولة");
   }
+}
+
+async function autoRetryAnalysis(call_id: string): Promise<{ needs_upload: boolean }> {
+  const res = await fetch(`/api/analysis/retry/${encodeURIComponent(call_id)}`, { method: "POST" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: "فشل إعادة المحاولة" }));
+    throw new Error(err.error ?? "فشل إعادة المحاولة");
+  }
+  const body = await res.json();
+  return { needs_upload: !!body.needs_upload };
 }
 
 const EVAL_CONFIG: Record<string, { label: string; color: string }> = {
@@ -134,7 +146,11 @@ function PendingAnalysisCard({ item }: { item: AnalysisResult }) {
   );
 }
 
-function FailedAnalysisCard({ item, onRetry }: { item: AnalysisResult; onRetry: (item: AnalysisResult, file: File) => void }) {
+function FailedAnalysisCard({ item, onRetry, onAutoRetry }: {
+  item: AnalysisResult;
+  onRetry: (item: AnalysisResult, file: File) => void;
+  onAutoRetry: (item: AnalysisResult) => void;
+}) {
   const retryInputRef = useRef<HTMLInputElement>(null);
 
   const handleRetryFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -144,7 +160,7 @@ function FailedAnalysisCard({ item, onRetry }: { item: AnalysisResult; onRetry: 
   };
 
   return (
-    <div className="bg-card border border-red-200 dark:border-red-800/40 rounded-xl p-5">
+    <div className="bg-card border border-red-200 dark:border-red-800/40 rounded-xl p-5 space-y-3">
       <input ref={retryInputRef} type="file" accept=".mp3,.m4a,.wav,.ogg,.webm,.aac,.flac,.mp4" className="hidden" onChange={handleRetryFile} />
       <div className="flex items-start gap-3">
         <div className="w-8 h-8 rounded-lg bg-red-100 dark:bg-red-900/30 flex items-center justify-center flex-shrink-0">
@@ -160,14 +176,34 @@ function FailedAnalysisCard({ item, onRetry }: { item: AnalysisResult; onRetry: 
             <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{item.error_message}</p>
           )}
         </div>
-        <button
-          onClick={() => retryInputRef.current?.click()}
-          className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-white hover:bg-primary/90 transition-colors"
-        >
-          <RefreshCw size={12} />
-          إعادة المحاولة
-        </button>
+        <div className="flex flex-col gap-1.5 flex-shrink-0">
+          {item.has_stored_audio ? (
+            <button
+              onClick={() => onAutoRetry(item)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-white hover:bg-primary/90 transition-colors"
+            >
+              <RefreshCw size={12} />
+              إعادة المحاولة
+            </button>
+          ) : (
+            <button
+              onClick={() => retryInputRef.current?.click()}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-white hover:bg-primary/90 transition-colors"
+            >
+              <RefreshCw size={12} />
+              رفع وإعادة المحاولة
+            </button>
+          )}
+        </div>
       </div>
+      {item.has_stored_audio && (
+        <audio
+          controls
+          className="w-full h-8"
+          src={`/api/analysis/audio/${item.id}`}
+          preload="none"
+        />
+      )}
     </div>
   );
 }
@@ -258,6 +294,21 @@ function AnalysisCard({ item }: { item: AnalysisResult }) {
           )}
         </div>
       )}
+
+      {item.has_stored_audio && (
+        <div className="border-t border-border pt-3">
+          <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1">
+            <FileAudio size={12} />
+            التسجيل الصوتي
+          </p>
+          <audio
+            controls
+            className="w-full h-9"
+            src={`/api/analysis/audio/${item.id}`}
+            preload="none"
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -317,9 +368,25 @@ export default function RecordingAnalysisPage() {
     },
   });
 
+  const autoRetryMutation = useMutation({
+    mutationFn: ({ item }: { item: AnalysisResult }) =>
+      item.call_id ? autoRetryAnalysis(item.call_id) : Promise.reject(new Error("لا يوجد call_id")),
+    onSuccess: () => {
+      setRetryError(null);
+      qc.invalidateQueries({ queryKey: ["analyses"] });
+    },
+    onError: (e: Error) => {
+      setRetryError(e.message);
+    },
+  });
+
   const handleRetry = useCallback((item: AnalysisResult, file: File) => {
     retryMutation.mutate({ item, file });
   }, [retryMutation]);
+
+  const handleAutoRetry = useCallback((item: AnalysisResult) => {
+    autoRetryMutation.mutate({ item });
+  }, [autoRetryMutation]);
 
   const handleFile = (file: File) => {
     setSelectedFile(file);
@@ -481,7 +548,7 @@ export default function RecordingAnalysisPage() {
               {analyses.map((item) => {
                 const status = item.status ?? "done";
                 if (status === "pending") return <PendingAnalysisCard key={item.id} item={item} />;
-                if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} />;
+                if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} onAutoRetry={handleAutoRetry} />;
                 return <AnalysisCard key={item.id} item={item} />;
               })}
             </div>

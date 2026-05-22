@@ -368,6 +368,7 @@ router.get("/analysis", (_req: Request, res: Response): void => {
       customer_evaluation: r.customer_evaluation ?? null,
       status: r.status ?? "done",
       error_message: r.error_message ?? null,
+      has_stored_audio: !!r.audio_object_path,
     })),
   );
 });
@@ -406,6 +407,82 @@ router.get("/analysis/:id", (req: Request, res: Response): void => {
     customer_evaluation: row.customer_evaluation ?? null,
     has_stored_audio: !!row.audio_object_path,
   });
+});
+
+// GET /api/analysis/audio/:id — stream stored audio file for a given analysis row
+router.get("/analysis/audio/:id", async (req: Request, res: Response): Promise<void> => {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT audio_object_path, filename FROM call_analysis WHERE id = ?")
+    .get(req.params.id) as { audio_object_path: string | null; filename: string | null } | undefined;
+
+  if (!row) {
+    res.status(404).json({ error: "التحليل غير موجود" });
+    return;
+  }
+  if (!row.audio_object_path) {
+    res.status(404).json({ error: "لا يوجد ملف صوتي مخزّن لهذا التحليل" });
+    return;
+  }
+
+  try {
+    const buffer = await loadAudioBuffer(row.audio_object_path);
+    const ext = (row.filename ?? "audio.mp3").split(".").pop()?.toLowerCase() ?? "mp3";
+    const mimeMap: Record<string, string> = {
+      mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav",
+      ogg: "audio/ogg", webm: "audio/webm", aac: "audio/aac",
+      flac: "audio/flac", mp4: "video/mp4",
+    };
+    const contentType = mimeMap[ext] ?? "audio/mpeg";
+    const filename = row.filename ?? `audio.${ext}`;
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Length", buffer.length);
+    res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
+    res.setHeader("Accept-Ranges", "bytes");
+    res.send(buffer);
+  } catch (err) {
+    logger.error({ err, id: req.params.id }, "Failed to stream audio file");
+    res.status(404).json({ error: "تعذّر تحميل الملف الصوتي" });
+  }
+});
+
+// GET /api/analysis/audio/by-call/:call_id — stream stored audio by call_id
+router.get("/analysis/audio/by-call/:call_id", async (req: Request, res: Response): Promise<void> => {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT id, audio_object_path, filename FROM call_analysis WHERE call_id = ? ORDER BY id DESC LIMIT 1")
+    .get(req.params.call_id) as { id: number; audio_object_path: string | null; filename: string | null } | undefined;
+
+  if (!row) {
+    res.status(404).json({ error: "لا يوجد تحليل لهذه المكالمة" });
+    return;
+  }
+  if (!row.audio_object_path) {
+    res.status(404).json({ error: "لا يوجد ملف صوتي مخزّن لهذه المكالمة" });
+    return;
+  }
+
+  try {
+    const buffer = await loadAudioBuffer(row.audio_object_path);
+    const ext = (row.filename ?? "audio.mp3").split(".").pop()?.toLowerCase() ?? "mp3";
+    const mimeMap: Record<string, string> = {
+      mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav",
+      ogg: "audio/ogg", webm: "audio/webm", aac: "audio/aac",
+      flac: "audio/flac", mp4: "video/mp4",
+    };
+    const contentType = mimeMap[ext] ?? "audio/mpeg";
+    const filename = row.filename ?? `audio.${ext}`;
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Length", buffer.length);
+    res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
+    res.setHeader("Accept-Ranges", "bytes");
+    res.send(buffer);
+  } catch (err) {
+    logger.error({ err, call_id: req.params.call_id }, "Failed to stream audio file by call_id");
+    res.status(404).json({ error: "تعذّر تحميل الملف الصوتي" });
+  }
 });
 
 function safeParseJson<T>(val: string | null, fallback: T): T {
