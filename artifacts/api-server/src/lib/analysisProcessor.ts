@@ -17,19 +17,28 @@ const openai = new OpenAI({
 const TRANSCRIPTION_MODEL = "whisper-large-v3";
 const ANALYSIS_MODEL = "llama-3.3-70b-versatile";
 
+// ── Audio normalization ────────────────────────────────────────────────────────
+// Full professional chain:
+//   afftdn        — FFT-based noise reduction (removes hiss, background hum)
+//   acompressor   — dynamic range compression (lifts quiet speech, tames peaks)
+//   silenceremove — strips silence at start/end AND internal gaps > 0.5s
+//                   (main cause of Whisper hallucinating Chinese/non-Arabic)
+//   highpass      — cuts sub-80 Hz rumble (wind, handling noise)
+//   loudnorm      — ITU-R BS.1770 loudness normalisation for consistent level
+
 export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    // silenceremove: strip leading/trailing silence AND internal gaps >0.5s
-    // This prevents Whisper from hallucinating Chinese/Japanese on silent segments.
     const ff = spawn("ffmpeg", [
       "-hide_banner", "-loglevel", "error",
       "-i", "pipe:0",
       "-vn", "-ac", "1", "-ar", "16000",
       "-af", [
+        "afftdn=nf=-25",
+        "acompressor=threshold=-20dB:ratio=4:attack=5:release=50:makeup=3dB",
         "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-45dB",
         "silenceremove=stop_periods=-1:stop_silence=0.5:stop_threshold=-45dB",
         "highpass=f=80",
-        "loudnorm",
+        "loudnorm=I=-16:TP=-1.5:LRA=11",
       ].join(","),
       "-codec:a", "libmp3lame", "-b:a", "128k",
       "-f", "mp3", "pipe:1",
@@ -49,6 +58,57 @@ export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
   });
 }
 
+// ── LLM transcript cleanup ────────────────────────────────────────────────────
+// Whisper is strong at phonetic recognition but weak at Arabic spelling,
+// punctuation, and speaker separation. This step uses LLaMA to:
+//   • Fix spelling and grammar while preserving dialect
+//   • Add Arabic punctuation (،  .  ؟  !)
+//   • Label speakers as متحدث١ / متحدث٢ when a turn change is detectable
+//   • Remove duplicate words / filler sounds (آ، أم، إيه)
+//   • Never add or invent content not present in the raw text
+
+async function cleanupTranscription(raw: string): Promise<string> {
+  if (!raw || raw.trim().length < 10) return raw;
+
+  try {
+    const resp = await openai.chat.completions.create({
+      model: ANALYSIS_MODEL,
+      max_tokens: 2048,
+      temperature: 0.1,
+      messages: [
+        {
+          role: "system",
+          content: `أنت محرر نصوص متخصص في تدقيق نصوص المكالمات الهاتفية العربية المُفرَّغة آلياً.
+
+مهمتك:
+١. صحّح الأخطاء الإملائية والنحوية مع الحفاظ على اللهجة (خليجية أو شامية أو مصرية).
+٢. أضف علامات الترقيم العربية المناسبة (، . ؟ !).
+٣. إذا كانت هناك أكثر من جهة متحدثة، ميّز بين المتحدثين بـ «متحدث١:» و«متحدث٢:» في بداية كل مقطع.
+٤. احذف الكلمات المكررة والأصوات غير المفيدة (آ، أم، إيه) فقط عند الإفراط بها.
+٥. لا تضف أي معلومات أو كلمات غير موجودة في النص الأصلي.
+٦. أعِد النص المُحسَّن فقط بدون أي شرح أو مقدمة.`,
+        },
+        {
+          role: "user",
+          content: `النص الأصلي المُفرَّغ:\n${raw}`,
+        },
+      ],
+    });
+
+    const cleaned = resp.choices[0]?.message?.content?.trim() ?? "";
+    if (cleaned.length > 0) {
+      logger.info({ rawChars: raw.length, cleanedChars: cleaned.length }, "Transcript cleanup done");
+      return cleaned;
+    }
+  } catch (err) {
+    logger.warn({ err }, "Transcript cleanup failed — using raw Whisper output");
+  }
+
+  return raw;
+}
+
+// ── Main analysis pipeline ─────────────────────────────────────────────────────
+
 export async function processAnalysis(
   buffer: Buffer,
   filename: string,
@@ -59,9 +119,6 @@ export async function processAnalysis(
   const db = getDb();
   try {
     logger.info({ filename, size: buffer.length }, "Normalizing audio to mp3...");
-
-    // Always normalize. No fallback — if ffmpeg can't read the file we MUST fail clearly,
-    // never send the raw bytes to Groq (it rejects unknown containers with a confusing error).
     const mp3Buffer = await normalizeToMp3(buffer);
 
     logger.info({ filename, originalSize: buffer.length, mp3Size: mp3Buffer.length }, "Transcribing audio...");
@@ -76,19 +133,23 @@ export async function processAnalysis(
       response_format: "verbose_json",
     });
 
-    const transcription = transcriptionResp.text ?? "";
+    const rawTranscription = transcriptionResp.text ?? "";
     const language = (transcriptionResp as { language?: string }).language ?? "ar";
 
-    logger.info({ chars: transcription.length }, "Transcription done. Analyzing...");
+    logger.info({ chars: rawTranscription.length }, "Whisper done. Running LLM cleanup...");
 
-    const analysisResp = await openai.chat.completions.create({
-      model: ANALYSIS_MODEL,
-      max_tokens: 1024,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: `أنت محلل مكالمات مبيعات محترف. حلّل نص المكالمة المُفرَّغ وأعطِ استجابة JSON فقط بدون أي نص إضافي.
+    // LLM cleanup + analysis run in parallel for speed
+    const [transcription, analysisResp] = await Promise.all([
+      cleanupTranscription(rawTranscription),
+      openai.chat.completions.create({
+        model: ANALYSIS_MODEL,
+        max_tokens: 1024,
+        temperature: 0.2,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `أنت محلل مكالمات مبيعات محترف. حلّل نص المكالمة المُفرَّغ وأعطِ استجابة JSON فقط بدون أي نص إضافي.
 الاستجابة يجب أن تكون بالشكل التالي بالضبط:
 {
   "summary": "ملخص المكالمة في 2-3 جمل",
@@ -99,13 +160,16 @@ export async function processAnalysis(
   "call_type": "استفسار | شكوى | طلب | دعم | مبيعات | أخرى"
 }
 قيم customer_evaluation المسموحة فقط: مهتم، غير_مهتم، يحتاج_متابعة`,
-        },
-        {
-          role: "user",
-          content: `نص المكالمة:\n${transcription}`,
-        },
-      ],
-    });
+          },
+          {
+            role: "user",
+            content: `نص المكالمة:\n${rawTranscription}`,
+          },
+        ],
+      }),
+    ]);
+
+    logger.info({ chars: transcription.length }, "Cleanup done. Parsing analysis...");
 
     let summary = "";
     let sentiment = "محايد";
@@ -115,8 +179,7 @@ export async function processAnalysis(
 
     try {
       const raw = analysisResp.choices[0]?.message?.content ?? "{}";
-      const cleaned = raw.replace(/```json|```/g, "").trim();
-      const parsed = JSON.parse(cleaned);
+      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
       summary = parsed.summary ?? "";
       sentiment = parsed.sentiment ?? "محايد";
       topics = parsed.topics ?? [];
@@ -186,11 +249,9 @@ export async function autoRetryFailedAnalyses(): Promise<number> {
 
   logger.info({ count: failed.length }, "Auto-retrying failed analyses after sync");
 
-  // Reset all to pending at once
   const ids = failed.map((r) => r.id);
   db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL WHERE id IN (${ids.map(() => "?").join(",")})`).run(...ids);
 
-  // Process each in background (sequential to avoid overloading Groq free tier)
   (async () => {
     for (const row of failed) {
       try {
