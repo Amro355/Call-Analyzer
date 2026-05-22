@@ -1,4 +1,8 @@
 import { spawn } from "child_process";
+import { promises as fs } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { randomUUID } from "crypto";
 import OpenAI, { toFile } from "openai";
 import { getDb } from "./database";
 import { logger } from "./logger";
@@ -26,59 +30,75 @@ const ANALYSIS_MODEL = "llama-3.3-70b-versatile";
 //   highpass      — cuts sub-80 Hz rumble (wind, handling noise)
 //   loudnorm      — ITU-R BS.1770 loudness normalisation for consistent level
 
-export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
+function runFfmpeg(inputPath: string, outputPath: string, filters: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    // Filter order matters! We must normalize volume BEFORE removing silence,
-    // otherwise quiet phone recordings get treated as 100% silence and the
-    // entire call gets stripped (producing a ~170-byte empty mp3 that
-    // Groq Whisper rejects with "could not process file").
-    //
-    //   highpass     → remove sub-80Hz handling rumble first
-    //   loudnorm     → bring the speech up to broadcast level (-16 LUFS)
-    //   acompressor  → even out loud/quiet variation
-    //   silenceremove (start) → trim leading silence at a SAFE -50dB threshold
-    //   silenceremove (end)   → trim trailing silence
-    //
-    // We intentionally do NOT use afftdn or the aggressive internal-silence
-    // stripping — both were eating real speech in real calls.
     const ff = spawn("ffmpeg", [
-      "-hide_banner", "-loglevel", "error",
-      "-i", "pipe:0",
+      "-hide_banner", "-loglevel", "error", "-y",
+      "-i", inputPath,
       "-vn", "-ac", "1", "-ar", "16000",
-      "-af", [
-        "highpass=f=80",
-        "loudnorm=I=-16:TP=-1.5:LRA=11",
-        "acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2dB",
-        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
-        "areverse",
-        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
-        "areverse",
-      ].join(","),
+      "-af", filters.join(","),
       "-codec:a", "libmp3lame", "-b:a", "128k",
-      "-f", "mp3", "pipe:1",
+      outputPath,
     ]);
-    const chunks: Buffer[] = [];
     const errChunks: Buffer[] = [];
-    ff.stdout.on("data", (c: Buffer) => chunks.push(c));
     ff.stderr.on("data", (c: Buffer) => errChunks.push(c));
     ff.on("error", reject);
     ff.on("close", (code) => {
-      if (code !== 0) {
-        return reject(new Error(`ffmpeg exited ${code}: ${Buffer.concat(errChunks).toString("utf8").slice(0, 200)}`));
-      }
-      const out = Buffer.concat(chunks);
-      // Safety guard: a valid MP3 of even 1 second of speech is > 2KB.
-      // Anything smaller means our filter chain ate the audio — fail loudly
-      // here instead of sending an empty file to Groq.
-      if (out.length < 2048) {
-        return reject(new Error(`Audio normalization produced empty output (${out.length} bytes). The recording may be silent or corrupted.`));
-      }
-      resolve(out);
+      if (code === 0) resolve();
+      else reject(new Error(`ffmpeg exited ${code}: ${Buffer.concat(errChunks).toString("utf8").slice(0, 300)}`));
     });
-    ff.stdin.on("error", (err) => reject(err));
-    ff.stdin.write(input);
-    ff.stdin.end();
   });
+}
+
+export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
+  // We write the input to a real temp file (not stdin pipe) because MP4/M4A
+  // containers store their moov atom at the END of the file. ffmpeg needs to
+  // seek backwards to find it, which is impossible over a pipe — the result
+  // is an empty 171-byte mp3 that Groq Whisper rejects.
+  //
+  // Filter order: normalize BEFORE removing silence, otherwise quiet
+  // recordings get treated as silence and stripped completely.
+  //   highpass     → cut sub-80Hz rumble
+  //   loudnorm     → bring speech up to broadcast level (-16 LUFS)
+  //   acompressor  → even out loud/quiet variation
+  //   silenceremove × 2 (via areverse) → trim leading + trailing silence
+  const id = randomUUID();
+  const inputPath = join(tmpdir(), `cz-in-${id}`);
+  const outputPath = join(tmpdir(), `cz-out-${id}.mp3`);
+
+  try {
+    await fs.writeFile(inputPath, input);
+
+    const filters = [
+      "highpass=f=80",
+      "loudnorm=I=-16:TP=-1.5:LRA=11",
+      "acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2dB",
+      "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
+      "areverse",
+      "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
+      "areverse",
+    ];
+
+    try {
+      await runFfmpeg(inputPath, outputPath, filters);
+    } catch (err) {
+      // Fallback: some recordings have corrupt loudnorm metadata or odd
+      // sample rates that confuse the filter chain. Retry with a minimal
+      // chain that just transcodes to mono 16kHz mp3 — Whisper is robust
+      // enough to handle unprocessed audio.
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Full ffmpeg chain failed, retrying with minimal chain");
+      await runFfmpeg(inputPath, outputPath, ["highpass=f=80"]);
+    }
+
+    const out = await fs.readFile(outputPath);
+    if (out.length < 2048) {
+      throw new Error(`Audio normalization produced empty output (${out.length} bytes). The recording may be silent or corrupted.`);
+    }
+    return out;
+  } finally {
+    await fs.unlink(inputPath).catch(() => {});
+    await fs.unlink(outputPath).catch(() => {});
+  }
 }
 
 // ── LLM transcript cleanup ────────────────────────────────────────────────────
