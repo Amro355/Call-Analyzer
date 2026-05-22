@@ -1,8 +1,33 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import multer from "multer";
+import { spawn } from "child_process";
 import { getDb } from "../lib/database";
 import { logger } from "../lib/logger";
 import OpenAI, { toFile } from "openai";
+
+async function normalizeToMp3(input: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const ff = spawn("ffmpeg", [
+      "-hide_banner", "-loglevel", "error",
+      "-i", "pipe:0",
+      "-vn", "-ac", "1", "-ar", "16000",
+      "-codec:a", "libmp3lame", "-b:a", "64k",
+      "-f", "mp3", "pipe:1",
+    ]);
+    const chunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+    ff.stdout.on("data", (c: Buffer) => chunks.push(c));
+    ff.stderr.on("data", (c: Buffer) => errChunks.push(c));
+    ff.on("error", reject);
+    ff.on("close", (code) => {
+      if (code === 0) resolve(Buffer.concat(chunks));
+      else reject(new Error(`ffmpeg exited ${code}: ${Buffer.concat(errChunks).toString("utf8").slice(0, 200)}`));
+    });
+    ff.stdin.on("error", (err) => reject(err));
+    ff.stdin.write(input);
+    ff.stdin.end();
+  });
+}
 import { saveAudioBuffer, loadAudioBuffer, deleteAudio, deleteOldAudio, getStorageStats } from "../lib/audioStorage";
 import { getCleanupState, recordCleanupRun } from "../lib/cleanupState";
 import { objectStorageClient } from "../lib/objectStorage";
@@ -63,17 +88,21 @@ async function processAnalysis(
 ): Promise<void> {
   const db = getDb();
   try {
-    logger.info({ filename, size: buffer.length }, "Transcribing audio...");
+    logger.info({ filename, size: buffer.length }, "Normalizing audio to mp3...");
 
-    const ext = filename.split(".").pop()?.toLowerCase() ?? "mp3";
-    const mimeMap: Record<string, string> = {
-      mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav",
-      ogg: "audio/ogg", webm: "audio/webm", aac: "audio/aac",
-      flac: "audio/flac", mp4: "video/mp4",
-    };
-    const mimeType = mimeMap[ext] ?? "audio/mpeg";
+    // Normalize any input format (AAC, m4a, WAV, webm, …) to mono 16kHz mp3.
+    // This guarantees Groq accepts it and keeps payload small.
+    let mp3Buffer: Buffer;
+    try {
+      mp3Buffer = await normalizeToMp3(buffer);
+    } catch (err) {
+      logger.warn({ err, filename }, "ffmpeg normalize failed — sending original buffer as fallback");
+      mp3Buffer = buffer;
+    }
 
-    const audioFile = await toFile(buffer, filename, { type: mimeType });
+    logger.info({ filename, originalSize: buffer.length, mp3Size: mp3Buffer.length }, "Transcribing audio...");
+
+    const audioFile = await toFile(mp3Buffer, "audio.mp3", { type: "audio/mpeg" });
 
     const transcriptionResp = await openai.audio.transcriptions.create({
       file: audioFile,
