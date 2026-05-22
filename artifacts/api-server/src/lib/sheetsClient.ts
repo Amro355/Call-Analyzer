@@ -20,15 +20,18 @@ function tryServiceAccountClient() {
 
 // ── Replit OAuth connector mode ───────────────────────────────────────────────
 
-let connectionSettings: {
+type ConnectionSettings = {
   settings: {
     expires_at?: string;
     access_token?: string;
     oauth?: { credentials?: { access_token?: string } };
   };
-} | null = null;
+};
 
-function extractToken(settings: typeof connectionSettings): string | undefined {
+let cachedToken: string | null = null;
+let cachedTokenExpiresAt: number = 0;
+
+function extractToken(settings: ConnectionSettings | null): string | undefined {
   return (
     settings?.settings?.access_token ||
     settings?.settings?.oauth?.credentials?.access_token
@@ -36,13 +39,10 @@ function extractToken(settings: typeof connectionSettings): string | undefined {
 }
 
 async function getReplitAccessToken(): Promise<string> {
-  if (
-    connectionSettings &&
-    connectionSettings.settings.expires_at &&
-    new Date(connectionSettings.settings.expires_at).getTime() > Date.now()
-  ) {
-    const cachedToken = extractToken(connectionSettings);
-    if (cachedToken) return cachedToken;
+  // Use cached token only if it has at least 5 minutes remaining
+  const bufferMs = 5 * 60 * 1000;
+  if (cachedToken && cachedTokenExpiresAt > Date.now() + bufferMs) {
+    return cachedToken;
   }
 
   const hostname = process.env["REPLIT_CONNECTORS_HOSTNAME"];
@@ -71,14 +71,24 @@ async function getReplitAccessToken(): Promise<string> {
     }
   );
 
-  const data = (await res.json()) as { items?: typeof connectionSettings[] };
-  connectionSettings = data.items?.[0] ?? null;
+  if (!res.ok) {
+    throw new Error(`Connector proxy returned ${res.status}: ${await res.text()}`);
+  }
 
+  const data = (await res.json()) as { items?: ConnectionSettings[] };
+  const connectionSettings = data.items?.[0] ?? null;
   const accessToken = extractToken(connectionSettings);
 
   if (!connectionSettings || !accessToken) {
     throw new Error("Google Sheet not connected via Replit connector");
   }
+
+  // Cache with expiry (default 55 min if no expires_at provided)
+  cachedToken = accessToken;
+  cachedTokenExpiresAt = connectionSettings.settings.expires_at
+    ? new Date(connectionSettings.settings.expires_at).getTime()
+    : Date.now() + 55 * 60 * 1000;
+
   return accessToken;
 }
 
