@@ -4,6 +4,8 @@ import { fileURLToPath } from "url";
 import { logger } from "./logger";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Resolves to artifacts/calls.db (two levels up from dist/).
+// DB files are in .gitignore so merges never overwrite live data.
 const DB_PATH =
   process.env["DB_PATH"] || path.join(__dirname, "..", "..", "calls.db");
 

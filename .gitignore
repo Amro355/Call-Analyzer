@@ -48,8 +48,8 @@ Thumbs.db
 .cache/
 .local/
 
-# SQLite database files (runtime artifacts)
+# SQLite database files — these are runtime data, not source code.
+# Committing them would wipe user data on every merge.
 *.db
 *.db-wal
 *.db-shm
-
