@@ -409,6 +409,58 @@ router.get("/analysis/:id", (req: Request, res: Response): void => {
   });
 });
 
+// GET /api/analysis/audio/storage-list — list all audio files in object storage
+router.get("/analysis/audio/storage-list", async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const db = getDb();
+    const linkedPaths = new Set(
+      (db.prepare("SELECT audio_object_path FROM call_analysis WHERE audio_object_path IS NOT NULL").all() as { audio_object_path: string }[])
+        .map((r) => r.audio_object_path)
+    );
+
+    const { Client } = await import("@replit/object-storage");
+    const bucketId = process.env["DEFAULT_OBJECT_STORAGE_BUCKET_ID"] ?? "";
+    if (!bucketId) { res.json({ files: [] }); return; }
+    const client = new Client();
+    const result = await client.list({ prefix: "callyzer-audio/" });
+    if (!result.ok) { res.json({ files: [] }); return; }
+
+    const files = result.value.map((obj) => ({
+      objectPath: obj.name,
+      isOrphaned: !linkedPaths.has(obj.name),
+    }));
+    res.json({ files });
+  } catch (err) {
+    logger.error({ err }, "Failed to list storage files");
+    res.json({ files: [] });
+  }
+});
+
+// GET /api/analysis/audio/object?path=callyzer-audio/... — stream audio by object storage path
+router.get("/analysis/audio/object", async (req: Request, res: Response): Promise<void> => {
+  const objectPath = typeof req.query["path"] === "string" ? req.query["path"] : "";
+  if (!objectPath || !objectPath.startsWith("callyzer-audio/")) {
+    res.status(400).json({ error: "مسار غير مسموح به" });
+    return;
+  }
+  try {
+    const buffer = await loadAudioBuffer(objectPath);
+    const ext = objectPath.split(".").pop()?.toLowerCase() ?? "mp3";
+    const mimeMap: Record<string, string> = {
+      mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav",
+      ogg: "audio/ogg", webm: "audio/webm", aac: "audio/aac",
+      flac: "audio/flac", mp4: "video/mp4",
+    };
+    res.setHeader("Content-Type", mimeMap[ext] ?? "audio/mpeg");
+    res.setHeader("Content-Length", buffer.length);
+    res.setHeader("Accept-Ranges", "bytes");
+    res.send(buffer);
+  } catch (err) {
+    logger.error({ err, objectPath }, "Failed to stream audio by object path");
+    res.status(404).json({ error: "تعذّر تحميل الملف الصوتي" });
+  }
+});
+
 // GET /api/analysis/audio/:id — stream stored audio file for a given analysis row
 router.get("/analysis/audio/:id", async (req: Request, res: Response): Promise<void> => {
   const db = getDb();

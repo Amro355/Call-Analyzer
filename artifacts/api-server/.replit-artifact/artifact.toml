@@ -27,6 +27,12 @@ args = ["node", "--enable-source-maps", "artifacts/api-server/dist/index.mjs"]
 [services.production.run.env]
 PORT = "8080"
 NODE_ENV = "production"
+DB_PATH = "/data/calls.db"
 
 [services.production.health.startup]
 path = "/api/healthz"
+
+[services.production.deployment]
+deploymentTarget = "vm"
+persistentDiskSizeGiB = 1
+persistentDiskMountPath = "/data"

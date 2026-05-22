@@ -52,6 +52,13 @@ async function fetchAnalyses(): Promise<AnalysisResult[]> {
   return res.json();
 }
 
+async function fetchStorageFiles(): Promise<{ objectPath: string; isOrphaned: boolean }[]> {
+  const res = await fetch("/api/analysis/audio/storage-list");
+  if (!res.ok) return [];
+  const body = await res.json();
+  return body.files ?? [];
+}
+
 async function uploadRecording(formData: FormData): Promise<{ pending_id: number; filename: string; call_id: string | null }> {
   const res = await fetch("/api/analysis/upload", {
     method: "POST",
@@ -340,6 +347,14 @@ export default function RecordingAnalysisPage() {
 
   const { data: cleanupStatus } = useGetCleanupStatus({ query: { staleTime: 60_000 } });
 
+  const { data: storageFiles = [] } = useQuery({
+    queryKey: ["storageFiles"],
+    queryFn: fetchStorageFiles,
+    staleTime: 30_000,
+  });
+
+  const orphanedFiles = storageFiles.filter((f) => f.isOrphaned);
+
   const mutation = useMutation({
     mutationFn: uploadRecording,
     onSuccess: (data) => {
@@ -617,6 +632,32 @@ export default function RecordingAnalysisPage() {
               </p>
             )}
           </div>
+
+          {orphanedFiles.length > 0 && (
+            <div className="border-t border-border pt-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <FileAudio size={13} className="text-amber-500" />
+                <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                  تسجيلات بدون تحليل ({orphanedFiles.length})
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                هذه الملفات موجودة في التخزين لكن لا يوجد لها سجل تحليل — يمكنك الاستماع إليها أدناه.
+              </p>
+              <div className="space-y-2">
+                {orphanedFiles.map((f) => {
+                  const name = f.objectPath.split("/").pop() ?? f.objectPath;
+                  const audioUrl = `/api/analysis/audio/object?path=${encodeURIComponent(f.objectPath)}`;
+                  return (
+                    <div key={f.objectPath} className="bg-muted/40 rounded-lg p-3 space-y-1.5">
+                      <p className="text-xs text-muted-foreground font-mono truncate">{name}</p>
+                      <audio controls className="w-full h-8" src={audioUrl} preload="none" />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </Layout>
