@@ -10,4 +10,10 @@ export interface SheetsStatusResponse {
   connected: boolean;
   /** @nullable */
   spreadsheetUrl?: string | null;
+  /** @nullable */
+  contactsUrl?: string | null;
+  /** @nullable */
+  callsUrl?: string | null;
+  /** @nullable */
+  newCustomersUrl?: string | null;
 }

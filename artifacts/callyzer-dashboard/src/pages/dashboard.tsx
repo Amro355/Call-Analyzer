@@ -65,15 +65,29 @@ export default function DashboardPage() {
     exportToSheets.mutate(undefined, {
       onSuccess: (res) => {
         queryClient.invalidateQueries({ queryKey: getGetSheetsStatusQueryKey() });
-        if (res.spreadsheetUrl) {
+        if (res.success) {
           toast({
             title: "تم التصدير بنجاح ✓",
             description: (
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2">
                 <p className="text-xs text-muted-foreground">{res.message}</p>
-                <a href={res.spreadsheetUrl} target="_blank" rel="noreferrer" className="underline flex items-center gap-1 text-xs font-medium">
-                  فتح Google Sheets <ExternalLink size={11} />
-                </a>
+                <div className="flex flex-col gap-1">
+                  {res.contactsUrl && (
+                    <a href={res.contactsUrl} target="_blank" rel="noreferrer" className="underline flex items-center gap-1 text-xs">
+                      جهات الاتصال <ExternalLink size={10} />
+                    </a>
+                  )}
+                  {res.callsUrl && (
+                    <a href={res.callsUrl} target="_blank" rel="noreferrer" className="underline flex items-center gap-1 text-xs">
+                      جميع المكالمات <ExternalLink size={10} />
+                    </a>
+                  )}
+                  {res.newCustomersUrl && (
+                    <a href={res.newCustomersUrl} target="_blank" rel="noreferrer" className="underline flex items-center gap-1 text-xs">
+                      العملاء الجدد <ExternalLink size={10} />
+                    </a>
+                  )}
+                </div>
               </div>
             ),
           });
@@ -199,28 +213,38 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-semibold text-sm">اتجاه المكالمات (7 أيام)</h3>
               <div className="flex items-center gap-2 flex-wrap justify-end">
-                {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl ? (
+                {sheetsStatus?.connected ? (
                   <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                     <CheckCircle2 size={12} />
                     تصدير تلقائي مفعّل
                   </span>
                 ) : (
                   <span className="text-xs text-muted-foreground">
-                    لم يُنشأ الجدول بعد — اضغط تصدير
+                    لم تُنشأ الملفات بعد — اضغط تصدير
                   </span>
                 )}
-                {sheetsStatus?.connected && sheetsStatus.spreadsheetUrl && (
-                  <a
-                    href={sheetsStatus.spreadsheetUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-600 text-white rounded-lg hover:opacity-90 transition-opacity"
-                    data-testid="open-sheet-link"
-                  >
-                    <Sheet size={13} />
-                    فتح Google Sheet
-                    <ExternalLink size={11} />
-                  </a>
+                {sheetsStatus?.connected && (
+                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                    {sheetsStatus.contactsUrl && (
+                      <a href={sheetsStatus.contactsUrl} target="_blank" rel="noreferrer"
+                        className="flex items-center gap-1 text-xs px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg hover:opacity-90 transition-opacity"
+                        data-testid="open-sheet-link">
+                        <Sheet size={12} /> جهات الاتصال <ExternalLink size={10} />
+                      </a>
+                    )}
+                    {sheetsStatus.callsUrl && (
+                      <a href={sheetsStatus.callsUrl} target="_blank" rel="noreferrer"
+                        className="flex items-center gap-1 text-xs px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg hover:opacity-90 transition-opacity">
+                        <Sheet size={12} /> المكالمات <ExternalLink size={10} />
+                      </a>
+                    )}
+                    {sheetsStatus.newCustomersUrl && (
+                      <a href={sheetsStatus.newCustomersUrl} target="_blank" rel="noreferrer"
+                        className="flex items-center gap-1 text-xs px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg hover:opacity-90 transition-opacity">
+                        <Sheet size={12} /> العملاء الجدد <ExternalLink size={10} />
+                      </a>
+                    )}
+                  </div>
                 )}
                 <button
                   data-testid="export-sheets-btn"

@@ -178,11 +178,24 @@ router.post("/export/sheets", async (req, res): Promise<void> => {
 });
 
 router.get("/export/sheets-status", (req, res): void => {
-  const spreadsheetId = getSetting("sheets_spreadsheet_id");
-  const spreadsheetUrl = spreadsheetId
-    ? `https://docs.google.com/spreadsheets/d/${spreadsheetId}`
-    : null;
-  res.json({ connected: !!spreadsheetId, spreadsheetUrl });
+  const toUrl = (id: string | null) =>
+    id ? `https://docs.google.com/spreadsheets/d/${id}` : null;
+
+  const callsId = getSetting("sheets_spreadsheet_id");
+  const contactsId = getSetting("sheets_contacts_id");
+  const newCustomersId = getSetting("sheets_new_customers_id");
+
+  const callsUrl = toUrl(callsId);
+  const contactsUrl = toUrl(contactsId);
+  const newCustomersUrl = toUrl(newCustomersId);
+
+  res.json({
+    connected: !!(callsId || contactsId || newCustomersId),
+    spreadsheetUrl: callsUrl,
+    contactsUrl,
+    callsUrl,
+    newCustomersUrl,
+  });
 });
 
 export default router;

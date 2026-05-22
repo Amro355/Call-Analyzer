@@ -341,6 +341,9 @@ export const GetDevicesResponse = zod.array(GetDevicesResponseItem);
 export const ExportToSheetsResponse = zod.object({
   success: zod.boolean(),
   spreadsheetUrl: zod.string().nullish(),
+  contactsUrl: zod.string().nullish(),
+  callsUrl: zod.string().nullish(),
+  newCustomersUrl: zod.string().nullish(),
   message: zod.string().nullish(),
 });
 
@@ -350,6 +353,9 @@ export const ExportToSheetsResponse = zod.object({
 export const GetSheetsStatusResponse = zod.object({
   connected: zod.boolean(),
   spreadsheetUrl: zod.string().nullish(),
+  contactsUrl: zod.string().nullish(),
+  callsUrl: zod.string().nullish(),
+  newCustomersUrl: zod.string().nullish(),
 });
 
 /**

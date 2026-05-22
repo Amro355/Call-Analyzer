@@ -11,5 +11,11 @@ export interface SheetsExportResponse {
   /** @nullable */
   spreadsheetUrl?: string | null;
   /** @nullable */
+  contactsUrl?: string | null;
+  /** @nullable */
+  callsUrl?: string | null;
+  /** @nullable */
+  newCustomersUrl?: string | null;
+  /** @nullable */
   message?: string | null;
 }

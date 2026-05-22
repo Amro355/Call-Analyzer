@@ -3,6 +3,8 @@ import { getDb, getSetting, setSetting } from "./database";
 import type { SheetsCaller } from "./sheetsClient";
 
 const SPREADSHEET_ID_KEY = "sheets_spreadsheet_id";
+const CONTACTS_SHEET_ID_KEY = "sheets_contacts_id";
+const NEW_CUSTOMERS_SHEET_ID_KEY = "sheets_new_customers_id";
 
 // المكالمات columns: A=call_id, B=الوقت, C=الرقم, D=الاسم, E=النوع,
 //                    F=المدة, G=الجهاز, H=متصل جديد, I=المشاعر, J=تقييم العميل, K=ملخص التحليل
@@ -53,6 +55,8 @@ type LeadRow = {
 
 let getCallerFactory: (() => Promise<SheetsCaller>) | null = null;
 let spreadsheetId: string | null = null;
+let contactsSheetId: string | null = null;
+let newCustomersSheetId: string | null = null;
 
 export function registerSheetsClient(fn: () => Promise<SheetsCaller>): void {
   getCallerFactory = fn;
@@ -134,57 +138,53 @@ async function batchUpdate(call: SheetsCaller, spreadsheetId: string, requests: 
 
 // ── Spreadsheet bootstrap ─────────────────────────────────────────────────────
 
-async function ensureSpreadsheet(call: SheetsCaller): Promise<string> {
-  if (!spreadsheetId) {
-    spreadsheetId = getSetting(SPREADSHEET_ID_KEY);
-  }
-  if (spreadsheetId) return spreadsheetId;
-
+async function createSpreadsheet(
+  call: SheetsCaller,
+  title: string,
+  headers: string[],
+  sheetName: string,
+): Promise<string> {
   const response = (await call("POST", "/v4/spreadsheets", {
-    properties: { title: "Callyzer — سجل المكالمات" },
-    sheets: [
-      {
-        properties: { title: "المكالمات" },
-        data: [{
-          startRow: 0, startColumn: 0,
-          rowData: [{ values: CALLS_HEADERS.map((v) => ({ userEnteredValue: { stringValue: v } })) }],
-        }],
-      },
-      {
-        properties: { title: "جهات الاتصال" },
-        data: [{
-          startRow: 0, startColumn: 0,
-          rowData: [{ values: CONTACTS_HEADERS.map((v) => ({ userEnteredValue: { stringValue: v } })) }],
-        }],
-      },
-      {
-        properties: { title: "العملاء الجدد" },
-        data: [{
-          startRow: 0, startColumn: 0,
-          rowData: [{ values: NEW_CUSTOMERS_HEADERS.map((v) => ({ userEnteredValue: { stringValue: v } })) }],
-        }],
-      },
-      {
-        properties: { title: "عملاء محتملون" },
-        data: [{
-          startRow: 0, startColumn: 0,
-          rowData: [{ values: ["وقت الاتصال", "رقم الهاتف", "الاسم", "نوع المكالمة", "الجهاز", "الحالة", "آخر تقييم"].map((v) => ({ userEnteredValue: { stringValue: v } })) }],
-        }],
-      },
-      {
-        properties: { title: "تحليل المكالمات" },
-        data: [{
-          startRow: 0, startColumn: 0,
-          rowData: [{ values: ["رقم المكالمة", "الملخص", "المشاعر", "تقييم العميل", "النص المفرَّغ"].map((v) => ({ userEnteredValue: { stringValue: v } })) }],
-        }],
-      },
-    ],
+    properties: { title },
+    sheets: [{
+      properties: { title: sheetName },
+      data: [{
+        startRow: 0, startColumn: 0,
+        rowData: [{ values: headers.map((v) => ({ userEnteredValue: { stringValue: v } })) }],
+      }],
+    }],
   })) as SpreadsheetMeta;
+  return response.spreadsheetId!;
+}
 
-  const newId = response.spreadsheetId!;
-  setSpreadsheetId(newId);
-  logger.info({ spreadsheetId: newId }, "Created Google Sheets spreadsheet");
-  return newId;
+async function ensureSpreadsheet(call: SheetsCaller): Promise<string> {
+  if (!spreadsheetId) spreadsheetId = getSetting(SPREADSHEET_ID_KEY);
+  if (spreadsheetId) return spreadsheetId;
+  const id = await createSpreadsheet(call, "Callyzer — جميع المكالمات", CALLS_HEADERS, "المكالمات");
+  spreadsheetId = id;
+  setSetting(SPREADSHEET_ID_KEY, id);
+  logger.info({ spreadsheetId: id }, "Created calls spreadsheet");
+  return id;
+}
+
+async function ensureContactsSpreadsheet(call: SheetsCaller): Promise<string> {
+  if (!contactsSheetId) contactsSheetId = getSetting(CONTACTS_SHEET_ID_KEY);
+  if (contactsSheetId) return contactsSheetId;
+  const id = await createSpreadsheet(call, "Callyzer — جهات الاتصال", CONTACTS_HEADERS, "جهات الاتصال");
+  contactsSheetId = id;
+  setSetting(CONTACTS_SHEET_ID_KEY, id);
+  logger.info({ spreadsheetId: id }, "Created contacts spreadsheet");
+  return id;
+}
+
+async function ensureNewCustomersSpreadsheet(call: SheetsCaller): Promise<string> {
+  if (!newCustomersSheetId) newCustomersSheetId = getSetting(NEW_CUSTOMERS_SHEET_ID_KEY);
+  if (newCustomersSheetId) return newCustomersSheetId;
+  const id = await createSpreadsheet(call, "Callyzer — العملاء الجدد", NEW_CUSTOMERS_HEADERS, "العملاء الجدد");
+  newCustomersSheetId = id;
+  setSetting(NEW_CUSTOMERS_SHEET_ID_KEY, id);
+  logger.info({ spreadsheetId: id }, "Created new customers spreadsheet");
+  return id;
 }
 
 // ── Migrations ────────────────────────────────────────────────────────────────
@@ -447,141 +447,119 @@ type ContactRow = {
 export async function exportAllCallsToSheet(): Promise<{
   success: boolean;
   spreadsheetUrl: string | null;
+  contactsUrl: string | null;
+  callsUrl: string | null;
+  newCustomersUrl: string | null;
   message: string | null;
 }> {
-  if (!getCallerFactory) {
-    return {
-      success: false,
-      spreadsheetUrl: null,
-      message: "Google Sheets غير متصل. يرجى ربط حسابك من إعدادات التطبيق.",
-    };
-  }
+  const fail = (message: string) => ({
+    success: false,
+    spreadsheetUrl: null,
+    contactsUrl: null,
+    callsUrl: null,
+    newCustomersUrl: null,
+    message,
+  });
+
+  if (!getCallerFactory) return fail("Google Sheets غير متصل. يرجى ربط حسابك من إعدادات التطبيق.");
 
   const db = getDb();
 
-  // ── 1. All calls ─────────────────────────────────────────────────────────
-  const calls = db
-    .prepare(
-      `SELECT c.call_id, c.phone, c.caller_name, c.type, c.duration, c.timestamp,
-              c.device_id, c.is_first_call,
-              ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
-       FROM calls c
-       LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
-       ORDER BY c.timestamp DESC`,
-    )
-    .all() as SheetRow[];
+  const calls = db.prepare(
+    `SELECT c.call_id, c.phone, c.caller_name, c.type, c.duration, c.timestamp,
+            c.device_id, c.is_first_call,
+            ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
+     FROM calls c LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
+     ORDER BY c.timestamp DESC`,
+  ).all() as SheetRow[];
 
-  // ── 2. Contacts ──────────────────────────────────────────────────────────
-  const contacts = db
-    .prepare(
-      `SELECT phone, name, call_count, first_seen, last_seen, tags, notes, callback_done
-       FROM contacts
-       ORDER BY last_seen DESC`,
-    )
-    .all() as ContactRow[];
+  const contacts = db.prepare(
+    `SELECT phone, name, call_count, first_seen, last_seen, tags, notes, callback_done
+     FROM contacts ORDER BY last_seen DESC`,
+  ).all() as ContactRow[];
 
-  // ── 3. New customers (first call only) ───────────────────────────────────
-  const newCustomers = db
-    .prepare(
-      `SELECT c.call_id, c.phone, c.caller_name, c.type, c.duration, c.timestamp,
-              c.device_id, c.is_first_call,
-              ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
-       FROM calls c
-       LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
-       WHERE c.is_first_call = 1
-       ORDER BY c.timestamp DESC`,
-    )
-    .all() as SheetRow[];
+  const newCustomers = db.prepare(
+    `SELECT c.call_id, c.phone, c.caller_name, c.type, c.duration, c.timestamp,
+            c.device_id, c.is_first_call,
+            ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
+     FROM calls c LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
+     WHERE c.is_first_call = 1 ORDER BY c.timestamp DESC`,
+  ).all() as SheetRow[];
 
   let call: SheetsCaller;
   try {
     call = await getCallerFactory();
   } catch (err) {
     logger.error({ err }, "Failed to acquire Google Sheets caller");
-    return {
-      success: false,
-      spreadsheetUrl: null,
-      message: "فشل الاتصال بـ Google Sheets. تحقق من إعدادات OAuth.",
-    };
+    return fail("فشل الاتصال بـ Google Sheets. تحقق من إعدادات OAuth.");
   }
 
-  let sheetId: string;
-  try {
-    sheetId = await ensureSpreadsheet(call);
-  } catch (err) {
-    logger.error({ err }, "Failed to ensure spreadsheet");
-    return {
-      success: false,
-      spreadsheetUrl: null,
-      message: "فشل الوصول إلى جدول البيانات. تحقق من صلاحيات الحساب.",
-    };
-  }
+  let callsSheetId: string;
+  let contactsSheetId_: string;
+  let newCustSheetId: string;
 
   try {
-    // Ensure all three target sheets exist (for older spreadsheets)
-    await Promise.all([
-      ensureContactsSheet(call, sheetId),
-      ensureNewCustomersSheet(call, sheetId),
+    [callsSheetId, contactsSheetId_, newCustSheetId] = await Promise.all([
+      ensureSpreadsheet(call),
+      ensureContactsSpreadsheet(call),
+      ensureNewCustomersSpreadsheet(call),
     ]);
+  } catch (err) {
+    logger.error({ err }, "Failed to ensure spreadsheets");
+    return fail("فشل الوصول إلى جداول البيانات. تحقق من صلاحيات الحساب.");
+  }
 
-    // ── Write جهات الاتصال ────────────────────────────────────────────────
+  try {
+    // ── جميع المكالمات ───────────────────────────────────────────────────
+    const callValues = [CALLS_HEADERS, ...calls.map(rowValues)];
+    await valuesClear(call, callsSheetId, "المكالمات!A:K");
+    await valuesUpdate(call, callsSheetId, "المكالمات!A1", callValues);
+
+    // ── جهات الاتصال ────────────────────────────────────────────────────
     const contactValues = [
       CONTACTS_HEADERS,
       ...contacts.map((c) => [
-        c.phone,
-        c.name ?? "",
-        String(c.call_count),
-        c.first_seen ?? "",
-        c.last_seen ?? "",
-        c.tags ?? "",
-        c.notes ?? "",
+        c.phone, c.name ?? "", String(c.call_count),
+        c.first_seen ?? "", c.last_seen ?? "",
+        c.tags ?? "", c.notes ?? "",
         c.callback_done ? "نعم" : "لا",
       ]),
     ];
-    await valuesClear(call, sheetId, "جهات الاتصال!A:H");
-    await valuesUpdate(call, sheetId, "جهات الاتصال!A1", contactValues);
+    await valuesClear(call, contactsSheetId_, "جهات الاتصال!A:H");
+    await valuesUpdate(call, contactsSheetId_, "جهات الاتصال!A1", contactValues);
 
-    // ── Write المكالمات ───────────────────────────────────────────────────
-    const callValues = [CALLS_HEADERS, ...calls.map(rowValues)];
-    await valuesClear(call, sheetId, "المكالمات!A:K");
-    await valuesUpdate(call, sheetId, "المكالمات!A1", callValues);
-
-    // ── Write العملاء الجدد ───────────────────────────────────────────────
+    // ── العملاء الجدد ────────────────────────────────────────────────────
     const newCustValues = [
       NEW_CUSTOMERS_HEADERS,
       ...newCustomers.map((c) => [
-        c.call_id ?? "",
-        c.timestamp,
-        c.phone,
-        c.caller_name ?? "",
-        TYPE_MAP[c.type] ?? c.type,
-        String(c.duration),
-        c.device_id,
+        c.call_id ?? "", c.timestamp, c.phone, c.caller_name ?? "",
+        TYPE_MAP[c.type] ?? c.type, String(c.duration), c.device_id,
         c.sentiment ?? "",
         c.customer_evaluation ? (EVAL_MAP[c.customer_evaluation] ?? c.customer_evaluation) : "",
         c.ai_summary ?? "",
       ]),
     ];
-    await valuesClear(call, sheetId, "العملاء الجدد!A:J");
-    await valuesUpdate(call, sheetId, "العملاء الجدد!A1", newCustValues);
+    await valuesClear(call, newCustSheetId, "العملاء الجدد!A:J");
+    await valuesUpdate(call, newCustSheetId, "العملاء الجدد!A1", newCustValues);
 
   } catch (err) {
-    logger.error({ err }, "Failed to write rows to spreadsheet");
-    return {
-      success: false,
-      spreadsheetUrl: null,
-      message: "فشلت عملية الكتابة إلى جدول البيانات. حاول مجدداً.",
-    };
+    logger.error({ err }, "Failed to write rows to spreadsheets");
+    return fail("فشلت عملية الكتابة إلى جداول البيانات. حاول مجدداً.");
   }
+
+  const toUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${id}`;
 
   logger.info(
     { calls: calls.length, contacts: contacts.length, newCustomers: newCustomers.length },
-    "Full export to Sheets complete",
+    "Full export to 3 separate Sheets complete",
   );
 
   return {
     success: true,
-    spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${sheetId}`,
+    spreadsheetUrl: toUrl(callsSheetId),
+    contactsUrl: toUrl(contactsSheetId_),
+    callsUrl: toUrl(callsSheetId),
+    newCustomersUrl: toUrl(newCustSheetId),
     message: `تم التصدير: ${calls.length} مكالمة · ${contacts.length} جهة اتصال · ${newCustomers.length} عميل جديد`,
   };
 }
