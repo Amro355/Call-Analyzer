@@ -23,7 +23,7 @@ export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
       "-hide_banner", "-loglevel", "error",
       "-i", "pipe:0",
       "-vn", "-ac", "1", "-ar", "16000",
-      "-codec:a", "libmp3lame", "-b:a", "64k",
+      "-codec:a", "libmp3lame", "-b:a", "128k",
       "-f", "mp3", "pipe:1",
     ]);
     const chunks: Buffer[] = [];
@@ -63,6 +63,8 @@ export async function processAnalysis(
     const transcriptionResp = await openai.audio.transcriptions.create({
       file: audioFile,
       model: TRANSCRIPTION_MODEL,
+      language: "ar",
+      prompt: "محادثة هاتفية باللغة العربية. قد تحتوي على لهجات عامية خليجية أو شامية أو مصرية. الأسماء والمصطلحات التجارية تُكتب بالعربية.",
       response_format: "verbose_json",
     });
 
