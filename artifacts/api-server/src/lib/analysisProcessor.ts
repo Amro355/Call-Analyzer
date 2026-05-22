@@ -71,7 +71,10 @@ export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
 
     const filters = [
       "highpass=f=80",
-      "loudnorm=I=-16:TP=-1.5:LRA=11",
+      // Use dynaudnorm instead of loudnorm — it normalizes loudness per-window
+      // without aggressively amplifying silence/noise into perceived speech
+      // (which caused Whisper to hallucinate "اشتركوا في القناة" YouTube text).
+      "dynaudnorm=f=200:g=15:p=0.7",
       "acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2dB",
       "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
       "areverse",
@@ -110,8 +113,29 @@ export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
 //   • Remove duplicate words / filler sounds (آ، أم، إيه)
 //   • Never add or invent content not present in the raw text
 
+// Common Whisper hallucinations on silent/noisy Arabic audio. These come from
+// YouTube/podcast training data and appear when there is no real speech.
+const HALLUCINATION_PATTERNS = [
+  /اشتركوا في القناة/i,
+  /اشترك في القناة/i,
+  /لا تنسى الاشتراك/i,
+  /شكرا(?:ً)? (?:لكم )?(?:على )?(?:المشاهدة|المتابعة)/i,
+  /thanks? for watching/i,
+  /subscribe to (?:the |our )?channel/i,
+  /شكرا للمشاهدة/i,
+];
+
+export function isLikelyHallucination(text: string): boolean {
+  const trimmed = text.trim();
+  // Very short outputs from Whisper are almost always hallucinations
+  if (trimmed.length < 15) return true;
+  // Known YouTube/podcast outro phrases
+  return HALLUCINATION_PATTERNS.some((p) => p.test(trimmed));
+}
+
 async function cleanupTranscription(raw: string): Promise<string> {
-  if (!raw || raw.trim().length < 10) return raw;
+  // Skip cleanup for short text — the LLM tends to invent context to "fix" it
+  if (!raw || raw.trim().length < 100) return raw;
 
   try {
     const resp = await openai.chat.completions.create({
@@ -178,6 +202,13 @@ export async function processAnalysis(
 
     const rawTranscription = transcriptionResp.text ?? "";
     const language = (transcriptionResp as { language?: string }).language ?? "ar";
+
+    // Reject obvious Whisper hallucinations (YouTube outros, "اشتركوا في القناة",
+    // etc.) before wasting an LLM call on analyzing them.
+    if (isLikelyHallucination(rawTranscription)) {
+      logger.warn({ filename, text: rawTranscription }, "Detected Whisper hallucination — rejecting");
+      throw new Error("لم نتمكن من سماع كلام واضح في التسجيل. تأكد من جودة التسجيل وحاول مرة أخرى.");
+    }
 
     logger.info({ chars: rawTranscription.length }, "Whisper done. Running LLM cleanup...");
 
