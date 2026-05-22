@@ -32,4 +32,3 @@ channel = "stable-25_05"
 [userenv]
 
 [userenv.production]
-DB_PATH = "/data/calls.db"
