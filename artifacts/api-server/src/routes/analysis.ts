@@ -35,6 +35,8 @@ type AnalysisRow = {
   action_items: string | null;
   language: string | null;
   customer_evaluation: string | null;
+  status: string | null;
+  error_message: string | null;
   created_at: string;
 };
 
@@ -43,6 +45,7 @@ async function processAnalysis(
   filename: string,
   phone: string | null,
   call_id: string | null,
+  pending_id: number,
 ): Promise<void> {
   const db = getDb();
   try {
@@ -115,28 +118,21 @@ async function processAnalysis(
       summary = analysisResp.choices[0]?.message?.content ?? "";
     }
 
-    // INSERT OR REPLACE ensures one analysis row per call_id (unique index on call_id)
-    // For non-call uploads (call_id = null) multiple rows are allowed
+    // Update the pending row to 'done' with full analysis results
     db.prepare(`
-      INSERT INTO call_analysis (phone, call_id, filename, transcription, summary, sentiment, topics, action_items, language, customer_evaluation)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(call_id) DO UPDATE SET
-        phone = excluded.phone,
-        filename = excluded.filename,
-        transcription = excluded.transcription,
-        summary = excluded.summary,
-        sentiment = excluded.sentiment,
-        topics = excluded.topics,
-        action_items = excluded.action_items,
-        language = excluded.language,
-        customer_evaluation = excluded.customer_evaluation,
-        created_at = datetime('now')
+      UPDATE call_analysis SET
+        transcription = ?, summary = ?, sentiment = ?,
+        topics = ?, action_items = ?, language = ?,
+        customer_evaluation = ?, status = 'done',
+        error_message = NULL, created_at = datetime('now')
+      WHERE id = ?
     `).run(
-      phone, call_id, filename, transcription, summary, sentiment,
-      JSON.stringify(topics), JSON.stringify(action_items), language, customer_evaluation,
+      transcription, summary, sentiment,
+      JSON.stringify(topics), JSON.stringify(action_items), language,
+      customer_evaluation, pending_id,
     );
 
-    logger.info({ call_id, customer_evaluation }, "Analysis saved to DB");
+    logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved to DB");
 
     // Sync to Google Sheets (non-critical)
     if (call_id) {
@@ -150,13 +146,18 @@ async function processAnalysis(
     if (call_id && customer_evaluation) {
       try {
         const { updateLeadEvaluation } = await import("../lib/sheets.js");
-        // Get phone from the call record if not provided
         const effectivePhone = phone ?? (db.prepare("SELECT phone FROM calls WHERE call_id = ?").get(call_id) as { phone: string } | undefined)?.phone ?? null;
         if (effectivePhone) await updateLeadEvaluation(effectivePhone, customer_evaluation);
       } catch { /* non-critical */ }
     }
   } catch (err) {
     logger.error({ err, filename, call_id }, "Background analysis failed");
+    // Mark the pending row as failed so the UI can show a retry option
+    try {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      db.prepare(`UPDATE call_analysis SET status = 'failed', error_message = ? WHERE id = ?`)
+        .run(errMsg, pending_id);
+    } catch { /* best effort */ }
   }
 }
 
@@ -194,11 +195,32 @@ router.post(
       }
     }
 
+    // Insert a 'pending' row immediately so the UI can show progress
+    const db = getDb();
+    let pendingId: number;
+    if (call_id) {
+      // Upsert: if a row exists for this call_id, reset it to pending
+      const existing = db
+        .prepare("SELECT id FROM call_analysis WHERE call_id = ?")
+        .get(call_id) as { id: number } | undefined;
+      if (existing) {
+        db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL, filename = ?, phone = ?, created_at = datetime('now') WHERE id = ?`)
+          .run(filename, phone, existing.id);
+        pendingId = existing.id;
+      } else {
+        const ins = db.prepare(`INSERT INTO call_analysis (phone, call_id, filename, status) VALUES (?, ?, ?, 'pending')`).run(phone, call_id, filename);
+        pendingId = ins.lastInsertRowid as number;
+      }
+    } else {
+      const ins = db.prepare(`INSERT INTO call_analysis (phone, call_id, filename, status) VALUES (?, NULL, ?, 'pending')`).run(phone, filename);
+      pendingId = ins.lastInsertRowid as number;
+    }
+
     // Respond immediately — analysis continues in background
-    res.status(202).json({ status: "processing", filename, call_id });
+    res.status(202).json({ status: "processing", filename, call_id, pending_id: pendingId });
 
     // Fire-and-forget background processing
-    processAnalysis(buffer, filename, phone, call_id).catch((err) =>
+    processAnalysis(buffer, filename, phone, call_id, pendingId).catch((err) =>
       logger.error({ err }, "processAnalysis unhandled rejection"),
     );
   },
@@ -234,9 +256,23 @@ router.post(
     const filename = req.file.originalname;
     const buffer = req.file.buffer;
 
-    res.status(202).json({ status: "processing", filename, call_id });
+    // Reset or insert pending row for retry
+    const existing = db
+      .prepare("SELECT id FROM call_analysis WHERE call_id = ?")
+      .get(call_id) as { id: number } | undefined;
+    let pendingId: number;
+    if (existing) {
+      db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL, filename = ?, created_at = datetime('now') WHERE id = ?`)
+        .run(filename, existing.id);
+      pendingId = existing.id;
+    } else {
+      const ins = db.prepare(`INSERT INTO call_analysis (phone, call_id, filename, status) VALUES (?, ?, ?, 'pending')`).run(callRow.phone, call_id, filename);
+      pendingId = ins.lastInsertRowid as number;
+    }
 
-    processAnalysis(buffer, filename, callRow.phone, call_id).catch((err) =>
+    res.status(202).json({ status: "processing", filename, call_id, pending_id: pendingId });
+
+    processAnalysis(buffer, filename, callRow.phone, call_id, pendingId).catch((err) =>
       logger.error({ err }, "processAnalysis retry unhandled rejection"),
     );
   },
@@ -254,6 +290,8 @@ router.get("/analysis", (_req: Request, res: Response): void => {
       topics: safeParseJson(r.topics, []),
       action_items: safeParseJson(r.action_items, []),
       customer_evaluation: r.customer_evaluation ?? null,
+      status: r.status ?? "done",
+      error_message: r.error_message ?? null,
     })),
   );
 });

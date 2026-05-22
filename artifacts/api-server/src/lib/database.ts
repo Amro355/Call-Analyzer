@@ -94,6 +94,9 @@ function initSchema(db: Database.Database): void {
     `DELETE FROM call_analysis WHERE call_id IS NOT NULL AND id NOT IN (SELECT MAX(id) FROM call_analysis WHERE call_id IS NOT NULL GROUP BY call_id)`,
     // Now safe to create UNIQUE index (no duplicates remain)
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_analysis_call_id_unique ON call_analysis(call_id) WHERE call_id IS NOT NULL`,
+    // Add status tracking: pending | done | failed (existing rows default to 'done')
+    `ALTER TABLE call_analysis ADD COLUMN status TEXT DEFAULT 'done'`,
+    `ALTER TABLE call_analysis ADD COLUMN error_message TEXT`,
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch { /* column already exists */ }

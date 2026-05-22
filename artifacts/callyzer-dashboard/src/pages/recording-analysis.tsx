@@ -16,6 +16,8 @@ import {
   TrendingUp,
   TrendingDown,
   Minus,
+  RefreshCw,
+  XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +33,8 @@ interface AnalysisResult {
   action_items: string[];
   language: string | null;
   customer_evaluation: string | null;
+  status: "pending" | "done" | "failed";
+  error_message: string | null;
   created_at: string;
 }
 
@@ -40,7 +44,7 @@ async function fetchAnalyses(): Promise<AnalysisResult[]> {
   return res.json();
 }
 
-async function uploadRecording(formData: FormData): Promise<AnalysisResult> {
+async function uploadRecording(formData: FormData): Promise<{ pending_id: number; filename: string; call_id: string | null }> {
   const res = await fetch("/api/analysis/upload", {
     method: "POST",
     body: formData,
@@ -49,31 +53,21 @@ async function uploadRecording(formData: FormData): Promise<AnalysisResult> {
     const err = await res.json().catch(() => ({ error: "فشل الرفع" }));
     throw new Error(err.error ?? "فشل الرفع");
   }
-
   const body = await res.json();
+  return { pending_id: body.pending_id, filename: body.filename, call_id: body.call_id ?? null };
+}
 
-  // 202 = async processing — poll until the result appears
-  if (res.status === 202) {
-    const filename: string = body.filename;
-    const call_id: string | null = body.call_id ?? null;
-    const deadline = Date.now() + 120_000; // 2-minute timeout
-
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 3000));
-      const listRes = await fetch("/api/analysis");
-      if (!listRes.ok) continue;
-      const list: AnalysisResult[] = await listRes.json();
-      const found = list.find(
-        (r) =>
-          (call_id && r.call_id === call_id) ||
-          r.filename === filename,
-      );
-      if (found) return found;
-    }
-    throw new Error("انتهت مهلة التحليل — جرب مجدداً أو تحقق من سجل التحليلات");
+async function retryAnalysis(call_id: string, file: File): Promise<void> {
+  const fd = new FormData();
+  fd.append("audio", file);
+  const res = await fetch(`/api/analysis/retry/${encodeURIComponent(call_id)}`, {
+    method: "POST",
+    body: fd,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: "فشل إعادة المحاولة" }));
+    throw new Error(err.error ?? "فشل إعادة المحاولة");
   }
-
-  return body as AnalysisResult;
 }
 
 const EVAL_CONFIG: Record<string, { label: string; color: string }> = {
@@ -106,6 +100,69 @@ function SentimentBadge({ sentiment }: { sentiment: string | null }) {
       {info.icon}
       {info.label}
     </span>
+  );
+}
+
+function PendingAnalysisCard({ item }: { item: AnalysisResult }) {
+  return (
+    <div className="bg-card border border-amber-200 dark:border-amber-800/40 rounded-xl p-5">
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center flex-shrink-0">
+          <Loader2 size={16} className="text-amber-600 dark:text-amber-400 animate-spin" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-foreground truncate">{item.filename ?? "تسجيل صوتي"}</p>
+          <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-0.5">
+            <Clock size={11} />
+            جارٍ التفريغ والتحليل...
+          </p>
+        </div>
+        {item.phone && (
+          <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full flex items-center gap-1 flex-shrink-0">
+            <Hash size={10} />
+            {item.phone}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FailedAnalysisCard({ item, onRetry }: { item: AnalysisResult; onRetry: (item: AnalysisResult, file: File) => void }) {
+  const retryInputRef = useRef<HTMLInputElement>(null);
+
+  const handleRetryFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) onRetry(item, file);
+    e.target.value = "";
+  };
+
+  return (
+    <div className="bg-card border border-red-200 dark:border-red-800/40 rounded-xl p-5">
+      <input ref={retryInputRef} type="file" accept=".mp3,.m4a,.wav,.ogg,.webm,.aac,.flac,.mp4" className="hidden" onChange={handleRetryFile} />
+      <div className="flex items-start gap-3">
+        <div className="w-8 h-8 rounded-lg bg-red-100 dark:bg-red-900/30 flex items-center justify-center flex-shrink-0">
+          <XCircle size={16} className="text-red-600 dark:text-red-400" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-foreground truncate">{item.filename ?? "تسجيل صوتي"}</p>
+          <p className="text-xs text-red-600 dark:text-red-400 flex items-center gap-1 mt-0.5">
+            <AlertCircle size={11} />
+            فشل التحليل
+          </p>
+          {item.error_message && (
+            <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{item.error_message}</p>
+          )}
+        </div>
+        <button
+          onClick={() => retryInputRef.current?.click()}
+          className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-white hover:bg-primary/90 transition-colors"
+        >
+          <RefreshCw size={12} />
+          إعادة المحاولة
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -205,18 +262,24 @@ export default function RecordingAnalysisPage() {
   const [dragOver, setDragOver] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [phone, setPhone] = useState("");
-  const [latestResult, setLatestResult] = useState<AnalysisResult | null>(null);
+  const [uploadedPendingId, setUploadedPendingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   const { data: analyses = [], isLoading } = useQuery({
     queryKey: ["analyses"],
     queryFn: fetchAnalyses,
+    // Auto-poll every 5s while any analyses are still pending
+    refetchInterval: (query) => {
+      const data = query.state.data as AnalysisResult[] | undefined;
+      return data?.some((a) => a.status === "pending") ? 5000 : false;
+    },
   });
 
   const mutation = useMutation({
     mutationFn: uploadRecording,
     onSuccess: (data) => {
-      setLatestResult(data);
+      setUploadedPendingId(data.pending_id);
       setSelectedFile(null);
       setPhone("");
       setError(null);
@@ -227,9 +290,27 @@ export default function RecordingAnalysisPage() {
     },
   });
 
+  const retryMutation = useMutation({
+    mutationFn: ({ item, file }: { item: AnalysisResult; file: File }) =>
+      item.call_id
+        ? retryAnalysis(item.call_id, file)
+        : uploadRecording((() => { const fd = new FormData(); fd.append("audio", file); if (item.phone) fd.append("phone", item.phone); return fd; })()).then(() => undefined),
+    onSuccess: () => {
+      setRetryError(null);
+      qc.invalidateQueries({ queryKey: ["analyses"] });
+    },
+    onError: (e: Error) => {
+      setRetryError(e.message);
+    },
+  });
+
+  const handleRetry = useCallback((item: AnalysisResult, file: File) => {
+    retryMutation.mutate({ item, file });
+  }, [retryMutation]);
+
   const handleFile = (file: File) => {
     setSelectedFile(file);
-    setLatestResult(null);
+    setUploadedPendingId(null);
     setError(null);
   };
 
@@ -332,7 +413,7 @@ export default function RecordingAnalysisPage() {
           {mutation.isPending && (
             <div className="mt-4 flex items-center gap-2 text-sm text-primary bg-primary/5 rounded-lg px-3 py-2">
               <Loader2 size={14} className="animate-spin" />
-              يتم تفريغ الصوت وتحليله... قد يستغرق بضع ثوانٍ
+              تم رفع الملف — جارٍ التفريغ والتحليل...
             </div>
           )}
 
@@ -343,15 +424,23 @@ export default function RecordingAnalysisPage() {
             </div>
           )}
 
-          {latestResult && (
-            <div className="mt-4">
-              <div className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20 rounded-lg px-3 py-2 mb-3">
-                <CheckCircle size={14} />
-                تم التحليل بنجاح!
-              </div>
-              <AnalysisCard item={latestResult} />
+          {retryError && (
+            <div className="mt-4 flex items-center gap-2 text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2">
+              <AlertCircle size={14} />
+              {retryError}
             </div>
           )}
+
+          {uploadedPendingId && !mutation.isPending && (() => {
+            const uploaded = analyses.find((a) => a.id === uploadedPendingId);
+            if (uploaded?.status === "done") return (
+              <div className="mt-4 flex items-center gap-2 text-sm text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20 rounded-lg px-3 py-2">
+                <CheckCircle size={14} />
+                اكتمل التحليل بنجاح
+              </div>
+            );
+            return null;
+          })()}
         </div>
 
         <div>
@@ -376,9 +465,12 @@ export default function RecordingAnalysisPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {analyses.filter((a) => a.id !== latestResult?.id).map((item) => (
-                <AnalysisCard key={item.id} item={item} />
-              ))}
+              {analyses.map((item) => {
+                const status = item.status ?? "done";
+                if (status === "pending") return <PendingAnalysisCard key={item.id} item={item} />;
+                if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} />;
+                return <AnalysisCard key={item.id} item={item} />;
+              })}
             </div>
           )}
         </div>
