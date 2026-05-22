@@ -333,6 +333,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/SheetsExportResponse"
 
+  /export/sheets-status:
+    get:
+      operationId: getSheetsStatus
+      tags: [export]
+      summary: Get Google Sheets connection status
+      responses:
+        "200":
+          description: Sheets status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetsStatusResponse"
+
+  /analysis/cleanup-status:
+    get:
+      operationId: getCleanupStatus
+      tags: [analysis]
+      summary: Get last audio cleanup run info
+      responses:
+        "200":
+          description: Cleanup status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CleanupStatusResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -820,6 +846,27 @@ components:
           type: ["string", "null"]
       required:
         - success
+
+    SheetsStatusResponse:
+      type: object
+      properties:
+        connected:
+          type: boolean
+        spreadsheetUrl:
+          type: ["string", "null"]
+      required:
+        - connected
+
+    CleanupStatusResponse:
+      type: object
+      properties:
+        lastRunAt:
+          type: ["string", "null"]
+        lastDeletedCount:
+          type: ["integer", "null"]
+      required:
+        - lastRunAt
+        - lastDeletedCount
 
     ErrorResponse:
       type: object

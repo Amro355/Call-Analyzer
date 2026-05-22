@@ -18,6 +18,9 @@ import type {
 
 import type {
   CallsListResponse,
+  CheckNewCallersRequest,
+  CheckNewCallersResponse,
+  CleanupStatusResponse,
   Contact,
   ContactHistory,
   DailyData,
@@ -209,6 +212,92 @@ export const useSyncCalls = <
   TContext
 > => {
   return useMutation(getSyncCallsMutationOptions(options));
+};
+
+/**
+ * @summary Check which phone numbers are first-time callers
+ */
+export const getCheckNewCallersUrl = () => {
+  return `/api/sync/check-new`;
+};
+
+export const checkNewCallers = async (
+  checkNewCallersRequest: CheckNewCallersRequest,
+  options?: RequestInit,
+): Promise<CheckNewCallersResponse> => {
+  return customFetch<CheckNewCallersResponse>(getCheckNewCallersUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(checkNewCallersRequest),
+  });
+};
+
+export const getCheckNewCallersMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof checkNewCallers>>,
+    TError,
+    { data: BodyType<CheckNewCallersRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof checkNewCallers>>,
+  TError,
+  { data: BodyType<CheckNewCallersRequest> },
+  TContext
+> => {
+  const mutationKey = ["checkNewCallers"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof checkNewCallers>>,
+    { data: BodyType<CheckNewCallersRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return checkNewCallers(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CheckNewCallersMutationResult = NonNullable<
+  Awaited<ReturnType<typeof checkNewCallers>>
+>;
+export type CheckNewCallersMutationBody = BodyType<CheckNewCallersRequest>;
+export type CheckNewCallersMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Check which phone numbers are first-time callers
+ */
+export const useCheckNewCallers = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof checkNewCallers>>,
+    TError,
+    { data: BodyType<CheckNewCallersRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof checkNewCallers>>,
+  TError,
+  { data: BodyType<CheckNewCallersRequest> },
+  TContext
+> => {
+  return useMutation(getCheckNewCallersMutationOptions(options));
 };
 
 /**
@@ -1269,7 +1358,7 @@ export const useExportToSheets = <
 };
 
 /**
- * @summary Get Google Sheets connection status and spreadsheet URL
+ * @summary Get Google Sheets connection status
  */
 export const getGetSheetsStatusUrl = () => {
   return `/api/export/sheets-status`;
@@ -1300,10 +1389,13 @@ export const getGetSheetsStatusQueryOptions = <
   request?: SecondParameter<typeof customFetch>;
 }) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
+
   const queryKey = queryOptions?.queryKey ?? getGetSheetsStatusQueryKey();
+
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getSheetsStatus>>> = ({
     signal,
   }) => getSheetsStatus({ signal, ...requestOptions });
+
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSheetsStatus>>,
     TError,
@@ -1315,6 +1407,10 @@ export type GetSheetsStatusQueryResult = NonNullable<
   Awaited<ReturnType<typeof getSheetsStatus>>
 >;
 export type GetSheetsStatusQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get Google Sheets connection status
+ */
 
 export function useGetSheetsStatus<
   TData = Awaited<ReturnType<typeof getSheetsStatus>>,
@@ -1328,8 +1424,85 @@ export function useGetSheetsStatus<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetSheetsStatusQueryOptions(options);
+
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;
   };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get last audio cleanup run info
+ */
+export const getGetCleanupStatusUrl = () => {
+  return `/api/analysis/cleanup-status`;
+};
+
+export const getCleanupStatus = async (
+  options?: RequestInit,
+): Promise<CleanupStatusResponse> => {
+  return customFetch<CleanupStatusResponse>(getGetCleanupStatusUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetCleanupStatusQueryKey = () => {
+  return [`/api/analysis/cleanup-status`] as const;
+};
+
+export const getGetCleanupStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCleanupStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getCleanupStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetCleanupStatusQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getCleanupStatus>>
+  > = ({ signal }) => getCleanupStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCleanupStatus>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetCleanupStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCleanupStatus>>
+>;
+export type GetCleanupStatusQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get last audio cleanup run info
+ */
+
+export function useGetCleanupStatus<
+  TData = Awaited<ReturnType<typeof getCleanupStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getCleanupStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetCleanupStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
   return { ...query, queryKey: queryOptions.queryKey };
 }

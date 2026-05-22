@@ -16,6 +16,7 @@ export interface DashboardStats {
   missedCallsToday: number;
   missedCallsTotal: number;
   newCallersToday: number;
+  newCallersLast24h: number;
   avgDuration: number;
   newCallersList: NewCallerSummary[];
   recentCalls: Call[];

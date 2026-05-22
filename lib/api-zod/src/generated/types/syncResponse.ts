@@ -10,4 +10,5 @@ export interface SyncResponse {
   synced: number;
   firstCallers: number;
   skipped: number;
+  newCallerCallIds: string[];
 }

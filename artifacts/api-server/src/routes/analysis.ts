@@ -5,6 +5,7 @@ import { logger } from "../lib/logger";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { toFile } from "openai";
 import { saveAudioBuffer, loadAudioBuffer, deleteAudio, deleteOldAudio } from "../lib/audioStorage";
+import { getCleanupState } from "../lib/cleanupState";
 
 const router: IRouter = Router();
 
@@ -341,6 +342,11 @@ router.post(
 router.post("/analysis/cleanup", async (_req: Request, res: Response): Promise<void> => {
   const deleted = await deleteOldAudio(7);
   res.json({ deleted });
+});
+
+// GET /api/analysis/cleanup-status — returns last cleanup run time and deleted count
+router.get("/analysis/cleanup-status", (_req: Request, res: Response): void => {
+  res.json(getCleanupState());
 });
 
 router.get("/analysis", (_req: Request, res: Response): void => {

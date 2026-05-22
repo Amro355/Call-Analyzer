@@ -42,6 +42,9 @@ export const SyncCallsResponse = zod.object({
   newCallerCallIds: zod.array(zod.string()),
 });
 
+/**
+ * @summary Check which phone numbers are first-time callers
+ */
 export const CheckNewCallersBody = zod.object({
   phones: zod.array(zod.string()),
 });
@@ -339,4 +342,20 @@ export const ExportToSheetsResponse = zod.object({
   success: zod.boolean(),
   spreadsheetUrl: zod.string().nullish(),
   message: zod.string().nullish(),
+});
+
+/**
+ * @summary Get Google Sheets connection status
+ */
+export const GetSheetsStatusResponse = zod.object({
+  connected: zod.boolean(),
+  spreadsheetUrl: zod.string().nullish(),
+});
+
+/**
+ * @summary Get last audio cleanup run info
+ */
+export const GetCleanupStatusResponse = zod.object({
+  lastRunAt: zod.string().nullable(),
+  lastDeletedCount: zod.number().nullable(),
 });

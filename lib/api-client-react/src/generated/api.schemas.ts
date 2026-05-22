@@ -44,6 +44,15 @@ export interface SyncResponse {
   synced: number;
   firstCallers: number;
   skipped: number;
+  newCallerCallIds: string[];
+}
+
+export interface CheckNewCallersRequest {
+  phones: string[];
+}
+
+export interface CheckNewCallersResponse {
+  newPhones: string[];
 }
 
 export interface SyncContactItem {
@@ -168,6 +177,7 @@ export interface DashboardStats {
   missedCallsToday: number;
   missedCallsTotal: number;
   newCallersToday: number;
+  newCallersLast24h: number;
   avgDuration: number;
   newCallersList: NewCallerSummary[];
   recentCalls: Call[];
@@ -245,6 +255,13 @@ export interface SheetsStatusResponse {
   connected: boolean;
   /** @nullable */
   spreadsheetUrl?: string | null;
+}
+
+export interface CleanupStatusResponse {
+  /** @nullable */
+  lastRunAt: string | null;
+  /** @nullable */
+  lastDeletedCount: number | null;
 }
 
 export interface ErrorResponse {

@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/Layout";
 import { useAnalysisNotifier } from "@/contexts/AnalysisNotifierContext";
+import { useGetCleanupStatus } from "@workspace/api-client-react";
 import {
   Upload,
   Mic,
@@ -19,8 +20,11 @@ import {
   Minus,
   RefreshCw,
   XCircle,
+  Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatDistanceToNow } from "date-fns";
+import { ar } from "date-fns/locale";
 
 interface AnalysisResult {
   id: number;
@@ -282,6 +286,8 @@ export default function RecordingAnalysisPage() {
     },
   });
 
+  const { data: cleanupStatus } = useGetCleanupStatus({ query: { staleTime: 60_000 } });
+
   const mutation = useMutation({
     mutationFn: uploadRecording,
     onSuccess: (data) => {
@@ -478,6 +484,37 @@ export default function RecordingAnalysisPage() {
                 return <AnalysisCard key={item.id} item={item} />;
               })}
             </div>
+          )}
+        </div>
+
+        <div className="bg-card border border-border rounded-xl p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Trash2 size={15} className="text-muted-foreground" />
+            <h3 className="text-sm font-semibold text-foreground">عملية التنظيف التلقائي</h3>
+          </div>
+          {cleanupStatus?.lastRunAt ? (
+            <div className="flex flex-wrap gap-4 text-sm">
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Clock size={13} />
+                <span>
+                  آخر تشغيل:{" "}
+                  <span className="text-foreground font-medium">
+                    {formatDistanceToNow(new Date(cleanupStatus.lastRunAt), { addSuffix: true, locale: ar })}
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Trash2 size={13} />
+                <span>
+                  ملفات محذوفة:{" "}
+                  <span className="text-foreground font-medium">{cleanupStatus.lastDeletedCount ?? 0}</span>
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              لم تُشغَّل عملية التنظيف بعد منذ بدء الخادم — تعمل تلقائياً كل 24 ساعة.
+            </p>
           )}
         </div>
       </div>
