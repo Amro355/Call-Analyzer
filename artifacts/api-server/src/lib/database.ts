@@ -97,6 +97,8 @@ function initSchema(db: Database.Database): void {
     // Add status tracking: pending | done | failed (existing rows default to 'done')
     `ALTER TABLE call_analysis ADD COLUMN status TEXT DEFAULT 'done'`,
     `ALTER TABLE call_analysis ADD COLUMN error_message TEXT`,
+    // Path to the stored audio in object storage (for automatic retry without re-upload)
+    `ALTER TABLE call_analysis ADD COLUMN audio_object_path TEXT`,
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch { /* column already exists */ }

@@ -4,6 +4,7 @@ import { getDb } from "../lib/database";
 import { logger } from "../lib/logger";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { toFile } from "openai";
+import { saveAudioBuffer, loadAudioBuffer, deleteAudio, deleteOldAudio } from "../lib/audioStorage";
 
 const router: IRouter = Router();
 
@@ -37,6 +38,7 @@ type AnalysisRow = {
   customer_evaluation: string | null;
   status: string | null;
   error_message: string | null;
+  audio_object_path: string | null;
   created_at: string;
 };
 
@@ -118,13 +120,19 @@ async function processAnalysis(
       summary = analysisResp.choices[0]?.message?.content ?? "";
     }
 
+    // Retrieve stored audio path before clearing it
+    const analysisRow = db
+      .prepare("SELECT audio_object_path FROM call_analysis WHERE id = ?")
+      .get(pending_id) as { audio_object_path: string | null } | undefined;
+
     // Update the pending row to 'done' with full analysis results
     db.prepare(`
       UPDATE call_analysis SET
         transcription = ?, summary = ?, sentiment = ?,
         topics = ?, action_items = ?, language = ?,
         customer_evaluation = ?, status = 'done',
-        error_message = NULL, created_at = datetime('now')
+        error_message = NULL, audio_object_path = NULL,
+        created_at = datetime('now')
       WHERE id = ?
     `).run(
       transcription, summary, sentiment,
@@ -133,6 +141,11 @@ async function processAnalysis(
     );
 
     logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved to DB");
+
+    // Delete the stored audio file now that analysis succeeded
+    if (analysisRow?.audio_object_path) {
+      deleteAudio(analysisRow.audio_object_path).catch(() => {});
+    }
 
     // Sync to Google Sheets (non-critical)
     if (call_id) {
@@ -153,6 +166,7 @@ async function processAnalysis(
   } catch (err) {
     logger.error({ err, filename, call_id }, "Background analysis failed");
     // Mark the pending row as failed so the UI can show a retry option
+    // Keep audio_object_path so automatic retry can reuse the stored file
     try {
       const errMsg = err instanceof Error ? err.message : String(err);
       db.prepare(`UPDATE call_analysis SET status = 'failed', error_message = ? WHERE id = ?`)
@@ -204,7 +218,7 @@ router.post(
         .prepare("SELECT id FROM call_analysis WHERE call_id = ?")
         .get(call_id) as { id: number } | undefined;
       if (existing) {
-        db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL, filename = ?, phone = ?, created_at = datetime('now') WHERE id = ?`)
+        db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL, filename = ?, phone = ?, audio_object_path = NULL, created_at = datetime('now') WHERE id = ?`)
           .run(filename, phone, existing.id);
         pendingId = existing.id;
       } else {
@@ -219,17 +233,24 @@ router.post(
     // Respond immediately — analysis continues in background
     res.status(202).json({ status: "processing", filename, call_id, pending_id: pendingId });
 
-    // Fire-and-forget background processing
-    processAnalysis(buffer, filename, phone, call_id, pendingId).catch((err) =>
-      logger.error({ err }, "processAnalysis unhandled rejection"),
-    );
+    // Fire-and-forget: save audio to object storage then run analysis
+    (async () => {
+      try {
+        const audioObjectPath = await saveAudioBuffer(buffer, filename);
+        db.prepare("UPDATE call_analysis SET audio_object_path = ? WHERE id = ?")
+          .run(audioObjectPath, pendingId);
+      } catch (err) {
+        logger.warn({ err }, "Failed to save audio to object storage — retry will require re-upload");
+      }
+      await processAnalysis(buffer, filename, phone, call_id, pendingId);
+    })().catch((err) => logger.error({ err }, "processAnalysis unhandled rejection"));
   },
 );
 
 // POST /api/analysis/retry/:call_id
-// Without a file → checks for stored audio (not yet persisted in this version) and returns
-//   { needs_upload: true } so the dashboard can open a file picker as fallback.
-// With a file → processes the audio immediately and returns 202.
+// Without a file → looks up stored audio in object storage and retries automatically.
+//   If no stored audio is found, returns { needs_upload: true } so the dashboard can open a file picker.
+// With a file → processes the provided audio immediately and returns 202.
 router.post(
   "/analysis/retry/:call_id",
   upload.single("audio"),
@@ -246,25 +267,54 @@ router.post(
       return;
     }
 
-    // No file attached — audio is not stored server-side in the current version.
-    // Return a structured response so the client knows to prompt for upload.
+    // Check for a stored analysis row with an audio path
+    const analysisRow = db
+      .prepare("SELECT id, filename, audio_object_path FROM call_analysis WHERE call_id = ? ORDER BY id DESC LIMIT 1")
+      .get(call_id) as { id: number; filename: string | null; audio_object_path: string | null } | undefined;
+
+    // Case 1: no file attached, but we have stored audio — automatic retry
+    if (!req.file && analysisRow?.audio_object_path) {
+      const storedPath = analysisRow.audio_object_path;
+      const filename = analysisRow.filename ?? "recording.mp3";
+
+      // Reset the row back to pending
+      db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL, created_at = datetime('now') WHERE id = ?`)
+        .run(analysisRow.id);
+
+      res.status(202).json({ status: "processing", filename, call_id, pending_id: analysisRow.id, source: "stored_audio" });
+
+      // Load stored audio and process in background
+      (async () => {
+        try {
+          const buffer = await loadAudioBuffer(storedPath);
+          await processAnalysis(buffer, filename, callRow.phone, call_id, analysisRow.id);
+        } catch (err) {
+          logger.error({ err, call_id }, "Retry with stored audio failed — marking needs_upload");
+          // Clear the stale path so client will prompt for re-upload next time
+          db.prepare("UPDATE call_analysis SET status = 'failed', error_message = ?, audio_object_path = NULL WHERE id = ?")
+            .run(err instanceof Error ? err.message : String(err), analysisRow.id);
+        }
+      })().catch((err) => logger.error({ err }, "retry background unhandled rejection"));
+
+      return;
+    }
+
+    // Case 2: no file attached and no stored audio — tell the client to re-upload
     if (!req.file) {
       res.status(200).json({ needs_upload: true, reason: "no_stored_audio" });
       return;
     }
 
+    // Case 3: a new file was provided — process it
     const filename = req.file.originalname;
     const buffer = req.file.buffer;
 
     // Reset or insert pending row for retry
-    const existing = db
-      .prepare("SELECT id FROM call_analysis WHERE call_id = ?")
-      .get(call_id) as { id: number } | undefined;
     let pendingId: number;
-    if (existing) {
-      db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL, filename = ?, created_at = datetime('now') WHERE id = ?`)
-        .run(filename, existing.id);
-      pendingId = existing.id;
+    if (analysisRow) {
+      db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL, filename = ?, audio_object_path = NULL, created_at = datetime('now') WHERE id = ?`)
+        .run(filename, analysisRow.id);
+      pendingId = analysisRow.id;
     } else {
       const ins = db.prepare(`INSERT INTO call_analysis (phone, call_id, filename, status) VALUES (?, ?, ?, 'pending')`).run(callRow.phone, call_id, filename);
       pendingId = ins.lastInsertRowid as number;
@@ -272,11 +322,26 @@ router.post(
 
     res.status(202).json({ status: "processing", filename, call_id, pending_id: pendingId });
 
-    processAnalysis(buffer, filename, callRow.phone, call_id, pendingId).catch((err) =>
-      logger.error({ err }, "processAnalysis retry unhandled rejection"),
-    );
+    // Save the new file to object storage for future retries, then process
+    (async () => {
+      try {
+        const audioObjectPath = await saveAudioBuffer(buffer, filename);
+        db.prepare("UPDATE call_analysis SET audio_object_path = ? WHERE id = ?")
+          .run(audioObjectPath, pendingId);
+      } catch (err) {
+        logger.warn({ err }, "Failed to save retry audio to object storage");
+      }
+      await processAnalysis(buffer, filename, callRow.phone, call_id, pendingId);
+    })().catch((err) => logger.error({ err }, "processAnalysis retry unhandled rejection"));
   },
 );
+
+// POST /api/analysis/cleanup — delete audio files older than N days (default 7)
+// This can be called periodically (e.g. from a cron job or health endpoint)
+router.post("/analysis/cleanup", async (_req: Request, res: Response): Promise<void> => {
+  const deleted = await deleteOldAudio(7);
+  res.json({ deleted });
+});
 
 router.get("/analysis", (_req: Request, res: Response): void => {
   const db = getDb();
@@ -310,6 +375,7 @@ router.get("/analysis/by-call/:call_id", (req: Request, res: Response): void => 
     topics: safeParseJson(row.topics, []),
     action_items: safeParseJson(row.action_items, []),
     customer_evaluation: row.customer_evaluation ?? null,
+    has_stored_audio: !!row.audio_object_path,
   });
 });
 
@@ -327,6 +393,7 @@ router.get("/analysis/:id", (req: Request, res: Response): void => {
     topics: safeParseJson(row.topics, []),
     action_items: safeParseJson(row.action_items, []),
     customer_evaluation: row.customer_evaluation ?? null,
+    has_stored_audio: !!row.audio_object_path,
   });
 });
 
