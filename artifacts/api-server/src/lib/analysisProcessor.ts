@@ -28,17 +28,31 @@ const ANALYSIS_MODEL = "llama-3.3-70b-versatile";
 
 export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    // Filter order matters! We must normalize volume BEFORE removing silence,
+    // otherwise quiet phone recordings get treated as 100% silence and the
+    // entire call gets stripped (producing a ~170-byte empty mp3 that
+    // Groq Whisper rejects with "could not process file").
+    //
+    //   highpass     → remove sub-80Hz handling rumble first
+    //   loudnorm     → bring the speech up to broadcast level (-16 LUFS)
+    //   acompressor  → even out loud/quiet variation
+    //   silenceremove (start) → trim leading silence at a SAFE -50dB threshold
+    //   silenceremove (end)   → trim trailing silence
+    //
+    // We intentionally do NOT use afftdn or the aggressive internal-silence
+    // stripping — both were eating real speech in real calls.
     const ff = spawn("ffmpeg", [
       "-hide_banner", "-loglevel", "error",
       "-i", "pipe:0",
       "-vn", "-ac", "1", "-ar", "16000",
       "-af", [
-        "afftdn=nf=-25",
-        "acompressor=threshold=-20dB:ratio=4:attack=5:release=50:makeup=3dB",
-        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-45dB",
-        "silenceremove=stop_periods=-1:stop_silence=0.5:stop_threshold=-45dB",
         "highpass=f=80",
         "loudnorm=I=-16:TP=-1.5:LRA=11",
+        "acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2dB",
+        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
+        "areverse",
+        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
+        "areverse",
       ].join(","),
       "-codec:a", "libmp3lame", "-b:a", "128k",
       "-f", "mp3", "pipe:1",
@@ -49,8 +63,17 @@ export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
     ff.stderr.on("data", (c: Buffer) => errChunks.push(c));
     ff.on("error", reject);
     ff.on("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(chunks));
-      else reject(new Error(`ffmpeg exited ${code}: ${Buffer.concat(errChunks).toString("utf8").slice(0, 200)}`));
+      if (code !== 0) {
+        return reject(new Error(`ffmpeg exited ${code}: ${Buffer.concat(errChunks).toString("utf8").slice(0, 200)}`));
+      }
+      const out = Buffer.concat(chunks);
+      // Safety guard: a valid MP3 of even 1 second of speech is > 2KB.
+      // Anything smaller means our filter chain ate the audio — fail loudly
+      // here instead of sending an empty file to Groq.
+      if (out.length < 2048) {
+        return reject(new Error(`Audio normalization produced empty output (${out.length} bytes). The recording may be silent or corrupted.`));
+      }
+      resolve(out);
     });
     ff.stdin.on("error", (err) => reject(err));
     ff.stdin.write(input);
