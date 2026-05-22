@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { getDb } from "../lib/database";
 import { SyncCallsBody, SyncCallsResponse, SyncContactsBody, SyncContactsResponse, CheckNewCallersBody, CheckNewCallersResponse } from "@workspace/api-zod";
 import { appendCallsToSheet, appendLeadsToSheet } from "../lib/sheets";
+import { autoRetryFailedAnalyses } from "../lib/analysisProcessor";
 
 const router: IRouter = Router();
 
@@ -137,6 +138,13 @@ router.post("/sync", async (req, res): Promise<void> => {
   res.json(
     SyncCallsResponse.parse({ synced, firstCallers, skipped, newCallerCallIds }),
   );
+
+  // After every sync, auto-retry any failed analyses that have stored audio (fire-and-forget)
+  if (synced > 0 || skipped > 0) {
+    autoRetryFailedAnalyses().catch((err) =>
+      req.log?.warn({ err }, "autoRetryFailedAnalyses error after sync")
+    );
+  }
 });
 
 router.post("/sync/check-new", async (req, res): Promise<void> => {

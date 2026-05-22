@@ -1,47 +1,11 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import multer from "multer";
-import { spawn } from "child_process";
 import { getDb } from "../lib/database";
 import { logger } from "../lib/logger";
-import OpenAI, { toFile } from "openai";
-
-async function normalizeToMp3(input: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const ff = spawn("ffmpeg", [
-      "-hide_banner", "-loglevel", "error",
-      "-i", "pipe:0",
-      "-vn", "-ac", "1", "-ar", "16000",
-      "-codec:a", "libmp3lame", "-b:a", "64k",
-      "-f", "mp3", "pipe:1",
-    ]);
-    const chunks: Buffer[] = [];
-    const errChunks: Buffer[] = [];
-    ff.stdout.on("data", (c: Buffer) => chunks.push(c));
-    ff.stderr.on("data", (c: Buffer) => errChunks.push(c));
-    ff.on("error", reject);
-    ff.on("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(chunks));
-      else reject(new Error(`ffmpeg exited ${code}: ${Buffer.concat(errChunks).toString("utf8").slice(0, 200)}`));
-    });
-    ff.stdin.on("error", (err) => reject(err));
-    ff.stdin.write(input);
-    ff.stdin.end();
-  });
-}
+import { processAnalysis } from "../lib/analysisProcessor";
 import { saveAudioBuffer, loadAudioBuffer, deleteAudio, deleteOldAudio, getStorageStats } from "../lib/audioStorage";
 import { getCleanupState, recordCleanupRun } from "../lib/cleanupState";
 import { objectStorageClient } from "../lib/objectStorage";
-
-const groqApiKey = process.env["GROQ_API_KEY"];
-if (!groqApiKey) {
-  throw new Error("GROQ_API_KEY is not set. Add it in Secrets to enable analysis.");
-}
-const openai = new OpenAI({
-  apiKey: groqApiKey,
-  baseURL: "https://api.groq.com/openai/v1",
-});
-const TRANSCRIPTION_MODEL = "whisper-large-v3";
-const ANALYSIS_MODEL = "llama-3.3-70b-versatile";
 
 const router: IRouter = Router();
 
@@ -78,135 +42,6 @@ type AnalysisRow = {
   audio_object_path: string | null;
   created_at: string;
 };
-
-async function processAnalysis(
-  buffer: Buffer,
-  filename: string,
-  phone: string | null,
-  call_id: string | null,
-  pending_id: number,
-): Promise<void> {
-  const db = getDb();
-  try {
-    logger.info({ filename, size: buffer.length }, "Normalizing audio to mp3...");
-
-    // Normalize any input format (AAC, m4a, WAV, webm, …) to mono 16kHz mp3.
-    // This guarantees Groq accepts it and keeps payload small.
-    let mp3Buffer: Buffer;
-    try {
-      mp3Buffer = await normalizeToMp3(buffer);
-    } catch (err) {
-      logger.warn({ err, filename }, "ffmpeg normalize failed — sending original buffer as fallback");
-      mp3Buffer = buffer;
-    }
-
-    logger.info({ filename, originalSize: buffer.length, mp3Size: mp3Buffer.length }, "Transcribing audio...");
-
-    const audioFile = await toFile(mp3Buffer, "audio.mp3", { type: "audio/mpeg" });
-
-    const transcriptionResp = await openai.audio.transcriptions.create({
-      file: audioFile,
-      model: TRANSCRIPTION_MODEL,
-      response_format: "verbose_json",
-    });
-
-    const transcription = transcriptionResp.text ?? "";
-    const language = (transcriptionResp as { language?: string }).language ?? "ar";
-
-    logger.info({ chars: transcription.length }, "Transcription done. Analyzing...");
-
-    const analysisResp = await openai.chat.completions.create({
-      model: ANALYSIS_MODEL,
-      max_tokens: 1024,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: `أنت محلل مكالمات مبيعات محترف. حلّل نص المكالمة المُفرَّغ وأعطِ استجابة JSON فقط بدون أي نص إضافي.
-الاستجابة يجب أن تكون بالشكل التالي بالضبط:
-{
-  "summary": "ملخص المكالمة في 2-3 جمل",
-  "sentiment": "إيجابي | سلبي | محايد",
-  "topics": ["الموضوع 1", "الموضوع 2"],
-  "action_items": ["إجراء مطلوب 1", "إجراء مطلوب 2"],
-  "customer_evaluation": "مهتم | غير_مهتم | يحتاج_متابعة",
-  "call_type": "استفسار | شكوى | طلب | دعم | مبيعات | أخرى"
-}
-قيم customer_evaluation المسموحة فقط: مهتم، غير_مهتم، يحتاج_متابعة`,
-        },
-        {
-          role: "user",
-          content: `نص المكالمة:\n${transcription}`,
-        },
-      ],
-    });
-
-    let summary = "";
-    let sentiment = "محايد";
-    let topics: string[] = [];
-    let action_items: string[] = [];
-    let customer_evaluation: string | null = null;
-
-    try {
-      const raw = analysisResp.choices[0]?.message?.content ?? "{}";
-      const cleaned = raw.replace(/```json|```/g, "").trim();
-      const parsed = JSON.parse(cleaned);
-      summary = parsed.summary ?? "";
-      sentiment = parsed.sentiment ?? "محايد";
-      topics = parsed.topics ?? [];
-      action_items = parsed.action_items ?? [];
-      const evalRaw = parsed.customer_evaluation ?? null;
-      const validEvals = ["مهتم", "غير_مهتم", "يحتاج_متابعة"];
-      customer_evaluation = validEvals.includes(evalRaw) ? evalRaw : null;
-    } catch {
-      summary = analysisResp.choices[0]?.message?.content ?? "";
-    }
-
-    // Update the pending row to 'done' with full analysis results
-    // Keep audio_object_path so the user can play the recording after analysis
-    db.prepare(`
-      UPDATE call_analysis SET
-        transcription = ?, summary = ?, sentiment = ?,
-        topics = ?, action_items = ?, language = ?,
-        customer_evaluation = ?, status = 'done',
-        error_message = NULL,
-        created_at = datetime('now')
-      WHERE id = ?
-    `).run(
-      transcription, summary, sentiment,
-      JSON.stringify(topics), JSON.stringify(action_items), language,
-      customer_evaluation, pending_id,
-    );
-
-    logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved to DB");
-
-    // Sync to Google Sheets (non-critical)
-    if (call_id) {
-      try {
-        const { appendAnalysisToSheet } = await import("../lib/sheets.js");
-        await appendAnalysisToSheet([{ call_id, summary, sentiment, customer_evaluation, transcription }]);
-      } catch { /* sheets sync is optional */ }
-    }
-
-    // Update عملاء محتملون آخر تقييم if customer_evaluation is set
-    if (call_id && customer_evaluation) {
-      try {
-        const { updateLeadEvaluation } = await import("../lib/sheets.js");
-        const effectivePhone = phone ?? (db.prepare("SELECT phone FROM calls WHERE call_id = ?").get(call_id) as { phone: string } | undefined)?.phone ?? null;
-        if (effectivePhone) await updateLeadEvaluation(effectivePhone, customer_evaluation);
-      } catch { /* non-critical */ }
-    }
-  } catch (err) {
-    logger.error({ err, filename, call_id }, "Background analysis failed");
-    // Mark the pending row as failed so the UI can show a retry option
-    // Keep audio_object_path so automatic retry can reuse the stored file
-    try {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      db.prepare(`UPDATE call_analysis SET status = 'failed', error_message = ? WHERE id = ?`)
-        .run(errMsg, pending_id);
-    } catch { /* best effort */ }
-  }
-}
 
 // POST /api/analysis/upload — returns 202 immediately, processes in background
 router.post(
@@ -368,6 +203,22 @@ router.post(
     })().catch((err) => logger.error({ err }, "processAnalysis retry unhandled rejection"));
   },
 );
+
+// DELETE /api/analysis/:id — dismiss/delete a failed (or any) analysis row
+router.delete("/analysis/:id", (req: Request, res: Response): void => {
+  const db = getDb();
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: "معرّف غير صالح" }); return; }
+  const row = db.prepare("SELECT id, audio_object_path FROM call_analysis WHERE id = ?").get(id) as { id: number; audio_object_path: string | null } | undefined;
+  if (!row) { res.status(404).json({ error: "التحليل غير موجود" }); return; }
+  db.prepare("DELETE FROM call_analysis WHERE id = ?").run(id);
+  if (row.audio_object_path) {
+    deleteAudio(row.audio_object_path).catch((err) =>
+      logger.warn({ err, id }, "Failed to delete audio from object storage after row deletion")
+    );
+  }
+  res.json({ deleted: true });
+});
 
 // POST /api/analysis/cleanup — delete audio files older than N days (default 7)
 // This can be called periodically (e.g. from a cron job or health endpoint)

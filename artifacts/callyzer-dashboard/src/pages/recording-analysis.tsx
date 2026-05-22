@@ -153,10 +153,11 @@ function PendingAnalysisCard({ item }: { item: AnalysisResult }) {
   );
 }
 
-function FailedAnalysisCard({ item, onRetry, onAutoRetry }: {
+function FailedAnalysisCard({ item, onRetry, onAutoRetry, onDismiss }: {
   item: AnalysisResult;
   onRetry: (item: AnalysisResult, file: File) => void;
   onAutoRetry: (item: AnalysisResult) => void;
+  onDismiss: (item: AnalysisResult) => void;
 }) {
   const retryInputRef = useRef<HTMLInputElement>(null);
 
@@ -201,6 +202,13 @@ function FailedAnalysisCard({ item, onRetry, onAutoRetry }: {
               رفع وإعادة المحاولة
             </button>
           )}
+          <button
+            onClick={() => onDismiss(item)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-muted text-muted-foreground hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/30 dark:hover:text-red-400 transition-colors"
+          >
+            <Trash2 size={12} />
+            إغلاق
+          </button>
         </div>
       </div>
       {item.has_stored_audio && (
@@ -395,6 +403,14 @@ export default function RecordingAnalysisPage() {
     },
   });
 
+  const dismissMutation = useMutation({
+    mutationFn: (item: AnalysisResult) =>
+      fetch(`/api/analysis/${item.id}`, { method: "DELETE" }).then(async (r) => {
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "فشل الحذف");
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["analyses"] }),
+  });
+
   const handleRetry = useCallback((item: AnalysisResult, file: File) => {
     retryMutation.mutate({ item, file });
   }, [retryMutation]);
@@ -402,6 +418,10 @@ export default function RecordingAnalysisPage() {
   const handleAutoRetry = useCallback((item: AnalysisResult) => {
     autoRetryMutation.mutate({ item });
   }, [autoRetryMutation]);
+
+  const handleDismiss = useCallback((item: AnalysisResult) => {
+    dismissMutation.mutate(item);
+  }, [dismissMutation]);
 
   const handleFile = (file: File) => {
     setSelectedFile(file);
@@ -563,7 +583,7 @@ export default function RecordingAnalysisPage() {
               {analyses.map((item) => {
                 const status = item.status ?? "done";
                 if (status === "pending") return <PendingAnalysisCard key={item.id} item={item} />;
-                if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} onAutoRetry={handleAutoRetry} />;
+                if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} onAutoRetry={handleAutoRetry} onDismiss={handleDismiss} />;
                 return <AnalysisCard key={item.id} item={item} />;
               })}
             </div>
