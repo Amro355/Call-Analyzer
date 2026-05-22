@@ -6,6 +6,7 @@ import { openai } from "@workspace/integrations-openai-ai-server";
 import { toFile } from "openai";
 import { saveAudioBuffer, loadAudioBuffer, deleteAudio, deleteOldAudio, getStorageStats } from "../lib/audioStorage";
 import { getCleanupState, recordCleanupRun } from "../lib/cleanupState";
+import { objectStorageClient } from "../lib/objectStorage";
 
 const router: IRouter = Router();
 
@@ -121,18 +122,14 @@ async function processAnalysis(
       summary = analysisResp.choices[0]?.message?.content ?? "";
     }
 
-    // Retrieve stored audio path before clearing it
-    const analysisRow = db
-      .prepare("SELECT audio_object_path FROM call_analysis WHERE id = ?")
-      .get(pending_id) as { audio_object_path: string | null } | undefined;
-
     // Update the pending row to 'done' with full analysis results
+    // Keep audio_object_path so the user can play the recording after analysis
     db.prepare(`
       UPDATE call_analysis SET
         transcription = ?, summary = ?, sentiment = ?,
         topics = ?, action_items = ?, language = ?,
         customer_evaluation = ?, status = 'done',
-        error_message = NULL, audio_object_path = NULL,
+        error_message = NULL,
         created_at = datetime('now')
       WHERE id = ?
     `).run(
@@ -142,11 +139,6 @@ async function processAnalysis(
     );
 
     logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved to DB");
-
-    // Delete the stored audio file now that analysis succeeded
-    if (analysisRow?.audio_object_path) {
-      deleteAudio(analysisRow.audio_object_path).catch(() => {});
-    }
 
     // Sync to Google Sheets (non-critical)
     if (call_id) {
@@ -418,16 +410,15 @@ router.get("/analysis/audio/storage-list", async (_req: Request, res: Response):
         .map((r) => r.audio_object_path)
     );
 
-    const { Client } = await import("@replit/object-storage");
     const bucketId = process.env["DEFAULT_OBJECT_STORAGE_BUCKET_ID"] ?? "";
     if (!bucketId) { res.json({ files: [] }); return; }
-    const client = new Client();
-    const result = await client.list({ prefix: "callyzer-audio/" });
-    if (!result.ok) { res.json({ files: [] }); return; }
 
-    const files = result.value.map((obj) => ({
-      objectPath: obj.name,
-      isOrphaned: !linkedPaths.has(obj.name),
+    const bucket = objectStorageClient.bucket(bucketId);
+    const [gcsFiles] = await bucket.getFiles({ prefix: "callyzer-audio" });
+
+    const files = gcsFiles.map((f) => ({
+      objectPath: f.name,
+      isOrphaned: !linkedPaths.has(f.name),
     }));
     res.json({ files });
   } catch (err) {
