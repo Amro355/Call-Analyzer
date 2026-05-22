@@ -4,10 +4,10 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { registerSheetsClient } from "./lib/sheets";
-import { getUncachableGoogleSheetClient } from "./lib/sheetsClient";
+import { getUncachableSheetsCallerFactory } from "./lib/sheetsClient";
 
-// Wire up Google Sheets OAuth client (Replit connector: google-sheet)
-registerSheetsClient(getUncachableGoogleSheetClient);
+// Wire up Google Sheets caller (Replit connectors-sdk proxy or Service Account)
+registerSheetsClient(getUncachableSheetsCallerFactory());
 
 const app: Express = express();
 

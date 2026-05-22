@@ -1,109 +1,73 @@
-// Google Sheets integration
+// Google Sheets REST caller
 // Supports two auth modes:
-//   1. Google Service Account (GOOGLE_SERVICE_ACCOUNT_JSON env var) — for Ubuntu/external servers
-//   2. Replit OAuth connector (REPLIT_CONNECTORS_HOSTNAME + REPL_IDENTITY/WEB_REPL_RENEWAL) — for Replit deployment
+//   1. Google Service Account (GOOGLE_SERVICE_ACCOUNT_JSON env var) — for external servers
+//   2. Replit connectors-sdk proxy (auto-handles identity/token refresh) — for Replit deployment
 import { google } from "googleapis";
+import { ReplitConnectors } from "@replit/connectors-sdk";
+
+// A function that makes an authenticated REST call to the Sheets v4 API and returns parsed JSON.
+// path  — e.g. "/v4/spreadsheets/{id}/values/{range}:append?valueInputOption=RAW"
+// body  — JSON-serialisable request body (omit for GET/DELETE)
+export type SheetsCaller = (method: string, path: string, body?: unknown) => Promise<unknown>;
 
 // ── Service Account mode ──────────────────────────────────────────────────────
 
-function tryServiceAccountClient() {
+function tryServiceAccountCallerFactory(): (() => Promise<SheetsCaller>) | null {
   const json = process.env["GOOGLE_SERVICE_ACCOUNT_JSON"];
   if (!json) return null;
 
   const credentials = JSON.parse(json) as Record<string, unknown>;
-  const auth = new google.auth.GoogleAuth({
-    credentials,
-    scopes: ["https://www.googleapis.com/auth/spreadsheets"],
-  });
-  return google.sheets({ version: "v4", auth });
-}
 
-// ── Replit OAuth connector mode ───────────────────────────────────────────────
+  return async () => {
+    const auth = new google.auth.GoogleAuth({
+      credentials,
+      scopes: ["https://www.googleapis.com/auth/spreadsheets"],
+    });
+    const token = await auth.getAccessToken();
 
-type ConnectionSettings = {
-  settings: {
-    expires_at?: string;
-    access_token?: string;
-    oauth?: { credentials?: { access_token?: string } };
+    return async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`https://sheets.googleapis.com${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Sheets API ${res.status}: ${text.slice(0, 300)}`);
+      }
+      return res.json() as unknown;
+    };
   };
-};
-
-let cachedToken: string | null = null;
-let cachedTokenExpiresAt: number = 0;
-
-function extractToken(settings: ConnectionSettings | null): string | undefined {
-  return (
-    settings?.settings?.access_token ||
-    settings?.settings?.oauth?.credentials?.access_token
-  );
 }
 
-async function getReplitAccessToken(): Promise<string> {
-  // Use cached token only if it has at least 5 minutes remaining
-  const bufferMs = 5 * 60 * 1000;
-  if (cachedToken && cachedTokenExpiresAt > Date.now() + bufferMs) {
-    return cachedToken;
-  }
+// ── Replit connectors-sdk proxy mode ─────────────────────────────────────────
 
-  const hostname = process.env["REPLIT_CONNECTORS_HOSTNAME"];
-  const xReplitToken = process.env["REPL_IDENTITY"]
-    ? "repl " + process.env["REPL_IDENTITY"]
-    : process.env["WEB_REPL_RENEWAL"]
-    ? "depl " + process.env["WEB_REPL_RENEWAL"]
-    : null;
+function getReplitCallerFactory(): () => Promise<SheetsCaller> {
+  return async () => {
+    const connectors = new ReplitConnectors();
 
-  if (!hostname || !xReplitToken) {
-    throw new Error(
-      "Google Sheets not configured. Set GOOGLE_SERVICE_ACCOUNT_JSON for external servers, " +
-        "or configure the Replit google-sheet connector for Replit deployments."
-    );
-  }
-
-  const res = await fetch(
-    "https://" +
-      hostname +
-      "/api/v2/connection?include_secrets=true&connector_names=google-sheet",
-    {
-      headers: {
-        Accept: "application/json",
-        "X-Replit-Token": xReplitToken,
-      },
-    }
-  );
-
-  if (!res.ok) {
-    throw new Error(`Connector proxy returned ${res.status}: ${await res.text()}`);
-  }
-
-  const data = (await res.json()) as { items?: ConnectionSettings[] };
-  const connectionSettings = data.items?.[0] ?? null;
-  const accessToken = extractToken(connectionSettings);
-
-  if (!connectionSettings || !accessToken) {
-    throw new Error("Google Sheet not connected via Replit connector");
-  }
-
-  // Cache with expiry (default 55 min if no expires_at provided)
-  cachedToken = accessToken;
-  cachedTokenExpiresAt = connectionSettings.settings.expires_at
-    ? new Date(connectionSettings.settings.expires_at).getTime()
-    : Date.now() + 55 * 60 * 1000;
-
-  return accessToken;
+    return async (method: string, path: string, body?: unknown) => {
+      const res = await connectors.proxy("google-sheet", path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Sheets API ${res.status}: ${text.slice(0, 300)}`);
+      }
+      return res.json() as unknown;
+    };
+  };
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
-// WARNING: Never cache this client.
-// Access tokens expire — always call fresh per request.
-export async function getUncachableGoogleSheetClient() {
-  // Prefer Service Account (works on Ubuntu and any server)
-  const saClient = tryServiceAccountClient();
-  if (saClient) return saClient;
-
-  // Fallback: Replit OAuth connector (Replit deployment only)
-  const accessToken = await getReplitAccessToken();
-  const oauth2Client = new google.auth.OAuth2();
-  oauth2Client.setCredentials({ access_token: accessToken });
-  return google.sheets({ version: "v4", auth: oauth2Client });
+// Returns a factory that creates a fresh authenticated caller on each invocation.
+// WARNING: Call the factory fresh on every request — tokens expire.
+export function getUncachableSheetsCallerFactory(): () => Promise<SheetsCaller> {
+  return tryServiceAccountCallerFactory() ?? getReplitCallerFactory();
 }
