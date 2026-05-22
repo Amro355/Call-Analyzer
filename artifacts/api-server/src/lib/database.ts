@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import path from "path";
+import { mkdirSync } from "fs";
 import { fileURLToPath } from "url";
 import { logger } from "./logger";
 
@@ -13,6 +14,8 @@ let _db: Database.Database | null = null;
 
 export function getDb(): Database.Database {
   if (!_db) {
+    // Ensure parent directory exists (important for /data/calls.db in production)
+    mkdirSync(path.dirname(DB_PATH), { recursive: true });
     _db = new Database(DB_PATH);
     _db.pragma("journal_mode = WAL");
     _db.pragma("foreign_keys = ON");
