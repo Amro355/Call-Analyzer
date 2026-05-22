@@ -175,23 +175,45 @@ export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult>
   );
   const latestCallId = sortedByTs[0]?.call_id;
 
-  const response = await axios.post(
-    `${serverUrl.replace(/\/$/, "")}/api/sync`,
-    {
-      device_id: deviceId,
-      device_name: deviceName ?? Device.modelName ?? "Android Device",
-      owner_name: ownerName ?? null,
-      phone_number: null,
-      calls,
-    },
-    { timeout: 15000 },
-  );
+  // Split into chunks of 500 to avoid 413 Payload Too Large
+  const CHUNK_SIZE = 500;
+  const chunks: typeof calls[] = [];
+  for (let i = 0; i < calls.length; i += CHUNK_SIZE) {
+    chunks.push(calls.slice(i, i + CHUNK_SIZE));
+  }
+
+  let totalSynced = 0;
+  let totalFirstCallers = 0;
+  let totalSkipped = 0;
+  const allNewCallerCallIds: string[] = [];
+
+  for (const chunk of chunks) {
+    const response = await axios.post(
+      `${serverUrl.replace(/\/$/, "")}/api/sync`,
+      {
+        device_id: deviceId,
+        device_name: deviceName ?? Device.modelName ?? "Android Device",
+        owner_name: ownerName ?? null,
+        phone_number: null,
+        calls: chunk,
+      },
+      { timeout: 30000 },
+    );
+    const serverData = response.data as SyncResult;
+    totalSynced += serverData.synced ?? 0;
+    totalFirstCallers += serverData.firstCallers ?? 0;
+    totalSkipped += serverData.skipped ?? 0;
+    if (serverData.newCallerCallIds) {
+      allNewCallerCallIds.push(...serverData.newCallerCallIds);
+    }
+  }
 
   await AsyncStorage.setItem(LAST_SYNC_TS_KEY, String(Date.now()));
-  const serverData = response.data as SyncResult;
   return {
-    ...serverData,
+    synced: totalSynced,
+    firstCallers: totalFirstCallers,
+    skipped: totalSkipped,
     latestCallId,
-    newCallerCallIds: serverData.newCallerCallIds ?? [],
+    newCallerCallIds: allNewCallerCallIds,
   };
 }

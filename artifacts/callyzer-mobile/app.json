@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.callyzer.mobile",
-      "versionCode": 11,
+      "versionCode": 12,
       "permissions": [
         "READ_CALL_LOG",
         "READ_PHONE_STATE",
@@ -35,16 +35,7 @@
       "expo-font",
       "expo-web-browser",
       "./plugins/phoneStatePlugin",
-      "./plugins/callMonitorPlugin",
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "enableProguardInReleaseBuilds": true,
-            "enableShrinkResourcesInReleaseBuilds": true
-          }
-        }
-      ]
+      "./plugins/callMonitorPlugin"
     ],
     "updates": {
       "enabled": false
