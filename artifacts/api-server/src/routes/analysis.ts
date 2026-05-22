@@ -5,7 +5,7 @@ import { logger } from "../lib/logger";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { toFile } from "openai";
 import { saveAudioBuffer, loadAudioBuffer, deleteAudio, deleteOldAudio } from "../lib/audioStorage";
-import { getCleanupState } from "../lib/cleanupState";
+import { getCleanupState, recordCleanupRun } from "../lib/cleanupState";
 
 const router: IRouter = Router();
 
@@ -341,6 +341,7 @@ router.post(
 // This can be called periodically (e.g. from a cron job or health endpoint)
 router.post("/analysis/cleanup", async (_req: Request, res: Response): Promise<void> => {
   const deleted = await deleteOldAudio(7);
+  recordCleanupRun(deleted);
   res.json({ deleted });
 });
 
