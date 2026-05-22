@@ -67,11 +67,14 @@ export default function DashboardPage() {
         queryClient.invalidateQueries({ queryKey: getGetSheetsStatusQueryKey() });
         if (res.spreadsheetUrl) {
           toast({
-            title: "تم التصدير",
+            title: "تم التصدير بنجاح ✓",
             description: (
-              <a href={res.spreadsheetUrl} target="_blank" rel="noreferrer" className="underline flex items-center gap-1">
-                فتح الجدول <ExternalLink size={12} />
-              </a>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-xs text-muted-foreground">{res.message}</p>
+                <a href={res.spreadsheetUrl} target="_blank" rel="noreferrer" className="underline flex items-center gap-1 text-xs font-medium">
+                  فتح Google Sheets <ExternalLink size={11} />
+                </a>
+              </div>
             ),
           });
         } else {
