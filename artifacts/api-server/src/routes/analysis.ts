@@ -2,11 +2,21 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import multer from "multer";
 import { getDb } from "../lib/database";
 import { logger } from "../lib/logger";
-import { openai } from "@workspace/integrations-openai-ai-server";
-import { toFile } from "openai";
+import OpenAI, { toFile } from "openai";
 import { saveAudioBuffer, loadAudioBuffer, deleteAudio, deleteOldAudio, getStorageStats } from "../lib/audioStorage";
 import { getCleanupState, recordCleanupRun } from "../lib/cleanupState";
 import { objectStorageClient } from "../lib/objectStorage";
+
+const groqApiKey = process.env["GROQ_API_KEY"];
+if (!groqApiKey) {
+  throw new Error("GROQ_API_KEY is not set. Add it in Secrets to enable analysis.");
+}
+const openai = new OpenAI({
+  apiKey: groqApiKey,
+  baseURL: "https://api.groq.com/openai/v1",
+});
+const TRANSCRIPTION_MODEL = "whisper-large-v3";
+const ANALYSIS_MODEL = "llama-3.3-70b-versatile";
 
 const router: IRouter = Router();
 
@@ -67,7 +77,7 @@ async function processAnalysis(
 
     const transcriptionResp = await openai.audio.transcriptions.create({
       file: audioFile,
-      model: "whisper-1",
+      model: TRANSCRIPTION_MODEL,
       response_format: "verbose_json",
     });
 
@@ -77,8 +87,9 @@ async function processAnalysis(
     logger.info({ chars: transcription.length }, "Transcription done. Analyzing...");
 
     const analysisResp = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: ANALYSIS_MODEL,
       max_tokens: 1024,
+      response_format: { type: "json_object" },
       messages: [
         {
           role: "system",
