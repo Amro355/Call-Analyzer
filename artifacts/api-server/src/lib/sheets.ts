@@ -12,6 +12,15 @@ const CALLS_HEADERS = [
   "المشاعر", "تقييم العميل", "ملخص التحليل",
 ];
 
+const CONTACTS_HEADERS = [
+  "الرقم", "الاسم", "عدد المكالمات", "أول اتصال", "آخر اتصال", "الوسوم", "ملاحظات", "تم الاتصال",
+];
+
+const NEW_CUSTOMERS_HEADERS = [
+  "call_id", "الوقت", "الرقم", "الاسم", "النوع", "المدة (ثانية)", "الجهاز",
+  "المشاعر", "تقييم العميل", "ملخص التحليل",
+];
+
 type SheetRow = {
   call_id?: string | null;
   phone: string;
@@ -139,6 +148,20 @@ async function ensureSpreadsheet(call: SheetsCaller): Promise<string> {
         data: [{
           startRow: 0, startColumn: 0,
           rowData: [{ values: CALLS_HEADERS.map((v) => ({ userEnteredValue: { stringValue: v } })) }],
+        }],
+      },
+      {
+        properties: { title: "جهات الاتصال" },
+        data: [{
+          startRow: 0, startColumn: 0,
+          rowData: [{ values: CONTACTS_HEADERS.map((v) => ({ userEnteredValue: { stringValue: v } })) }],
+        }],
+      },
+      {
+        properties: { title: "العملاء الجدد" },
+        data: [{
+          startRow: 0, startColumn: 0,
+          rowData: [{ values: NEW_CUSTOMERS_HEADERS.map((v) => ({ userEnteredValue: { stringValue: v } })) }],
         }],
       },
       {
@@ -274,6 +297,28 @@ async function ensureAnalysisSheet(call: SheetsCaller, sheetId: string): Promise
   } catch { /* ignore */ }
 }
 
+async function ensureContactsSheet(call: SheetsCaller, sheetId: string): Promise<void> {
+  try {
+    const meta = await sheetsGet(call, sheetId);
+    const exists = meta.sheets?.some((s) => s.properties?.title === "جهات الاتصال");
+    if (!exists) {
+      await batchUpdate(call, sheetId, [{ addSheet: { properties: { title: "جهات الاتصال" } } }]);
+      await valuesUpdate(call, sheetId, "جهات الاتصال!A1", [CONTACTS_HEADERS]);
+    }
+  } catch { /* ignore */ }
+}
+
+async function ensureNewCustomersSheet(call: SheetsCaller, sheetId: string): Promise<void> {
+  try {
+    const meta = await sheetsGet(call, sheetId);
+    const exists = meta.sheets?.some((s) => s.properties?.title === "العملاء الجدد");
+    if (!exists) {
+      await batchUpdate(call, sheetId, [{ addSheet: { properties: { title: "العملاء الجدد" } } }]);
+      await valuesUpdate(call, sheetId, "العملاء الجدد!A1", [NEW_CUSTOMERS_HEADERS]);
+    }
+  } catch { /* ignore */ }
+}
+
 // ── Leads sheet ───────────────────────────────────────────────────────────────
 
 const LEADS_HEADERS = ["وقت الاتصال", "رقم الهاتف", "الاسم", "نوع المكالمة", "الجهاز", "الحالة", "آخر تقييم"];
@@ -388,6 +433,17 @@ export async function appendLeadsToSheet(leads: LeadRow[]): Promise<void> {
 
 // ── Full export ───────────────────────────────────────────────────────────────
 
+type ContactRow = {
+  phone: string;
+  name: string | null;
+  call_count: number;
+  first_seen: string | null;
+  last_seen: string | null;
+  tags: string | null;
+  notes: string | null;
+  callback_done: number;
+};
+
 export async function exportAllCallsToSheet(): Promise<{
   success: boolean;
   spreadsheetUrl: string | null;
@@ -402,6 +458,8 @@ export async function exportAllCallsToSheet(): Promise<{
   }
 
   const db = getDb();
+
+  // ── 1. All calls ─────────────────────────────────────────────────────────
   const calls = db
     .prepare(
       `SELECT c.call_id, c.phone, c.caller_name, c.type, c.duration, c.timestamp,
@@ -409,6 +467,28 @@ export async function exportAllCallsToSheet(): Promise<{
               ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
        FROM calls c
        LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
+       ORDER BY c.timestamp DESC`,
+    )
+    .all() as SheetRow[];
+
+  // ── 2. Contacts ──────────────────────────────────────────────────────────
+  const contacts = db
+    .prepare(
+      `SELECT phone, name, call_count, first_seen, last_seen, tags, notes, callback_done
+       FROM contacts
+       ORDER BY last_seen DESC`,
+    )
+    .all() as ContactRow[];
+
+  // ── 3. New customers (first call only) ───────────────────────────────────
+  const newCustomers = db
+    .prepare(
+      `SELECT c.call_id, c.phone, c.caller_name, c.type, c.duration, c.timestamp,
+              c.device_id, c.is_first_call,
+              ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
+       FROM calls c
+       LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
+       WHERE c.is_first_call = 1
        ORDER BY c.timestamp DESC`,
     )
     .all() as SheetRow[];
@@ -437,11 +517,54 @@ export async function exportAllCallsToSheet(): Promise<{
     };
   }
 
-  const values = [CALLS_HEADERS, ...calls.map(rowValues)];
-
   try {
+    // Ensure all three target sheets exist (for older spreadsheets)
+    await Promise.all([
+      ensureContactsSheet(call, sheetId),
+      ensureNewCustomersSheet(call, sheetId),
+    ]);
+
+    // ── Write جهات الاتصال ────────────────────────────────────────────────
+    const contactValues = [
+      CONTACTS_HEADERS,
+      ...contacts.map((c) => [
+        c.phone,
+        c.name ?? "",
+        String(c.call_count),
+        c.first_seen ?? "",
+        c.last_seen ?? "",
+        c.tags ?? "",
+        c.notes ?? "",
+        c.callback_done ? "نعم" : "لا",
+      ]),
+    ];
+    await valuesClear(call, sheetId, "جهات الاتصال!A:H");
+    await valuesUpdate(call, sheetId, "جهات الاتصال!A1", contactValues);
+
+    // ── Write المكالمات ───────────────────────────────────────────────────
+    const callValues = [CALLS_HEADERS, ...calls.map(rowValues)];
     await valuesClear(call, sheetId, "المكالمات!A:K");
-    await valuesUpdate(call, sheetId, "المكالمات!A1", values);
+    await valuesUpdate(call, sheetId, "المكالمات!A1", callValues);
+
+    // ── Write العملاء الجدد ───────────────────────────────────────────────
+    const newCustValues = [
+      NEW_CUSTOMERS_HEADERS,
+      ...newCustomers.map((c) => [
+        c.call_id ?? "",
+        c.timestamp,
+        c.phone,
+        c.caller_name ?? "",
+        TYPE_MAP[c.type] ?? c.type,
+        String(c.duration),
+        c.device_id,
+        c.sentiment ?? "",
+        c.customer_evaluation ? (EVAL_MAP[c.customer_evaluation] ?? c.customer_evaluation) : "",
+        c.ai_summary ?? "",
+      ]),
+    ];
+    await valuesClear(call, sheetId, "العملاء الجدد!A:J");
+    await valuesUpdate(call, sheetId, "العملاء الجدد!A1", newCustValues);
+
   } catch (err) {
     logger.error({ err }, "Failed to write rows to spreadsheet");
     return {
@@ -451,9 +574,14 @@ export async function exportAllCallsToSheet(): Promise<{
     };
   }
 
+  logger.info(
+    { calls: calls.length, contacts: contacts.length, newCustomers: newCustomers.length },
+    "Full export to Sheets complete",
+  );
+
   return {
     success: true,
     spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${sheetId}`,
-    message: `تم تصدير ${calls.length} مكالمة بنجاح`,
+    message: `تم التصدير: ${calls.length} مكالمة · ${contacts.length} جهة اتصال · ${newCustomers.length} عميل جديد`,
   };
 }
