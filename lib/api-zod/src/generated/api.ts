@@ -155,6 +155,8 @@ export const GetCallsResponse = zod.object({
       analysis_sentiment: zod.string().nullish(),
       analysis_transcript: zod.string().nullish(),
       analysis_customer_evaluation: zod.string().nullish(),
+      analysis_status: zod.string().nullish(),
+      analysis_error_message: zod.string().nullish(),
     }),
   ),
   total: zod.number(),

@@ -67,7 +67,9 @@ router.get("/calls", async (req, res): Promise<void> => {
               ca.summary as analysis_summary,
               ca.sentiment as analysis_sentiment,
               ca.transcription as analysis_transcript,
-              ca.customer_evaluation as analysis_customer_evaluation
+              ca.customer_evaluation as analysis_customer_evaluation,
+              ca.status as analysis_status,
+              ca.error_message as analysis_error_message
        FROM calls c
        LEFT JOIN (
          SELECT * FROM call_analysis

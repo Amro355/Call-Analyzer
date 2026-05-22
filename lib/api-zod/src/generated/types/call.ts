@@ -30,4 +30,8 @@ export interface Call {
   analysis_transcript?: string | null;
   /** @nullable */
   analysis_customer_evaluation?: string | null;
+  /** @nullable */
+  analysis_status?: string | null;
+  /** @nullable */
+  analysis_error_message?: string | null;
 }

@@ -1,6 +1,6 @@
 import { Layout } from "@/components/Layout";
 import { useGetCalls, useGetDevices, getGetCallsQueryKey, useGetSheetsStatus } from "@workspace/api-client-react";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useSearch } from "wouter";
 import {
   Search, Download, ChevronRight, ChevronLeft, UserPlus, PhoneIncoming,
@@ -53,7 +53,40 @@ type CallRow = {
   analysis_sentiment?: string | null;
   analysis_transcript?: string | null;
   analysis_customer_evaluation?: string | null;
+  analysis_status?: string | null;
+  analysis_error_message?: string | null;
 };
+
+function AnalysisStatusBadge({ status }: { status?: string | null }) {
+  if (!status) {
+    return <span className="text-muted-foreground/30 text-xs">—</span>;
+  }
+  if (status === "done") {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+        مكتمل
+      </span>
+    );
+  }
+  if (status === "pending") {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+        <RefreshCw size={9} className="animate-spin" />
+        جارٍ
+      </span>
+    );
+  }
+  if (status === "failed") {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
+        فشل
+      </span>
+    );
+  }
+  return <span className="text-muted-foreground/30 text-xs">—</span>;
+}
 
 function AnalysisModal({ call, onClose }: { call: CallRow; onClose: () => void }) {
   const evalInfo = call.analysis_customer_evaluation
@@ -155,6 +188,18 @@ export default function CallsPage() {
   const { data, isLoading } = useGetCalls(params, {
     query: { queryKey: getGetCallsQueryKey(params) },
   });
+
+  const hasPending = (data?.calls as CallRow[] | undefined)?.some(
+    (c) => c.analysis_status === "pending",
+  );
+
+  useEffect(() => {
+    if (!hasPending) return;
+    const interval = setInterval(() => {
+      queryClient.invalidateQueries({ queryKey: getGetCallsQueryKey(params) });
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [hasPending, queryClient]);
 
   const { data: devices } = useGetDevices();
   const { data: sheetsStatus } = useGetSheetsStatus();
@@ -400,6 +445,7 @@ export default function CallsPage() {
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">رقم الهاتف</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">النوع</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">المدة</th>
+                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">التحليل</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">المشاعر</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">تقييم العميل</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground max-w-[200px]">الملخص</th>
@@ -412,7 +458,7 @@ export default function CallsPage() {
                 {isLoading
                   ? Array.from({ length: 8 }).map((_, i) => (
                       <tr key={i} className="border-b border-border/60">
-                        {Array.from({ length: 9 }).map((__, j) => (
+                        {Array.from({ length: 10 }).map((__, j) => (
                           <td key={j} className="px-4 py-3">
                             <div className="h-4 bg-muted rounded animate-pulse w-20" />
                           </td>
@@ -448,6 +494,9 @@ export default function CallsPage() {
                             </span>
                           </td>
                           <td className="px-4 py-3 text-muted-foreground">{formatDuration(call.duration)}</td>
+                          <td className="px-4 py-3">
+                            <AnalysisStatusBadge status={call.analysis_status} />
+                          </td>
                           <td className="px-4 py-3">
                             {call.analysis_sentiment ? (
                               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
