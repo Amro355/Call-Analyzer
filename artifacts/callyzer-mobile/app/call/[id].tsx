@@ -1,9 +1,10 @@
 import { Feather } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -28,6 +29,8 @@ type Analysis = {
   action_items: string[];
   language: string | null;
   customer_evaluation: string | null;
+  status: string | null;
+  error_message: string | null;
   created_at: string;
 };
 
@@ -86,46 +89,75 @@ function Section({
   );
 }
 
-const MAX_POLLING_ATTEMPTS = 6;
 const POLLING_INTERVAL_MS = 5000;
+const MAX_404_POLLS = 6;
 
 export default function CallDetailScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { id } = useLocalSearchParams<{ id: string }>();
 
-  const retryCountRef = useRef(0);
-  const [isPolling, setIsPolling] = useState(false);
+  const poll404CountRef = useRef(0);
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  const queryKey = ["analysis-by-call", id];
 
   const { data, isLoading, isError, error, refetch } = useQuery<Analysis>({
-    queryKey: ["analysis-by-call", id],
+    queryKey,
     queryFn: () => customFetch<Analysis>(`/api/analysis/by-call/${id}`),
     enabled: !!id,
     retry: false,
   });
 
   const is404 = isError && (error as { status?: number })?.status === 404;
+  const isPending = data?.status === "pending";
+  const isFailed = data?.status === "failed";
+  const isDone = data?.status === "done" || (data && !data.status);
+
+  const shouldPoll = isPending || (is404 && poll404CountRef.current < MAX_404_POLLS);
 
   useEffect(() => {
-    retryCountRef.current = 0;
-    setIsPolling(false);
+    poll404CountRef.current = 0;
   }, [id]);
 
   useEffect(() => {
-    if (!is404 || retryCountRef.current >= MAX_POLLING_ATTEMPTS) {
-      setIsPolling(false);
-      return;
+    if (!shouldPoll) return;
+    if (is404) {
+      if (poll404CountRef.current >= MAX_404_POLLS) return;
+      poll404CountRef.current += 1;
     }
-    setIsPolling(true);
     const timer = setTimeout(() => {
-      retryCountRef.current += 1;
       refetch();
     }, POLLING_INTERVAL_MS);
     return () => clearTimeout(timer);
-  }, [is404, error, refetch]);
+  }, [shouldPoll, is404, data, error, refetch]);
 
-  const showProcessing = is404 && isPolling;
+  const handleRetry = useCallback(async () => {
+    if (!id || isRetrying) return;
+    setIsRetrying(true);
+    try {
+      const result = await customFetch<{ needs_upload?: boolean; status?: string }>(
+        `/api/analysis/retry/${id}`,
+        { method: "POST" },
+      );
+      if (result.needs_upload) {
+        Alert.alert(
+          "إعادة التحليل",
+          "الملف الصوتي غير محفوظ على الخادم. يرجى رفع الملف مجدداً من شاشة الإعداد.",
+          [{ text: "حسناً" }],
+        );
+      } else {
+        await queryClient.invalidateQueries({ queryKey });
+        refetch();
+      }
+    } catch {
+      Alert.alert("خطأ", "تعذّرت إعادة المحاولة. تحقق من الاتصال وحاول مجدداً.");
+    } finally {
+      setIsRetrying(false);
+    }
+  }, [id, isRetrying, queryClient, queryKey, refetch]);
 
   const s = StyleSheet.create({
     container: {
@@ -199,32 +231,84 @@ export default function CallDetailScreen() {
       alignItems: "center",
       justifyContent: "center",
       gap: 12,
+      paddingHorizontal: 32,
     },
     errorText: {
       fontSize: 14,
       color: colors.mutedForeground,
       textAlign: "center",
-      paddingHorizontal: 32,
+    },
+    errorDetail: {
+      fontSize: 12,
+      color: colors.mutedForeground,
+      textAlign: "center",
+      opacity: 0.7,
+      lineHeight: 18,
+    },
+    retryBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: colors.primary,
+      paddingHorizontal: 20,
+      paddingVertical: 10,
+      borderRadius: colors.radius,
+      marginTop: 4,
+    },
+    retryBtnText: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.primaryForeground,
     },
   });
 
-  return (
-    <View style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => router.back()} testID="back-btn">
-          <Feather name="arrow-right" size={18} color={colors.foreground} />
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>تفاصيل التحليل</Text>
-      </View>
-
-      {isLoading || showProcessing ? (
+  const renderBody = () => {
+    if (isLoading) {
+      return (
         <View style={s.centered}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={s.mutedText}>
-            {showProcessing ? "التحليل قيد المعالجة..." : "جارٍ تحميل التحليل..."}
-          </Text>
+          <Text style={s.mutedText}>جارٍ تحميل التحليل...</Text>
         </View>
-      ) : isError ? (
+      );
+    }
+
+    if (isPending || (is404 && poll404CountRef.current < MAX_404_POLLS)) {
+      return (
+        <View style={s.centered}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={s.mutedText}>التحليل قيد المعالجة...</Text>
+          <Text style={s.errorDetail}>سيتم التحديث تلقائياً كل 5 ثوانٍ</Text>
+        </View>
+      );
+    }
+
+    if (isFailed) {
+      return (
+        <View style={s.centered}>
+          <Feather name="alert-circle" size={40} color="#ef4444" />
+          <Text style={s.errorText}>فشل التحليل</Text>
+          {data?.error_message ? (
+            <Text style={s.errorDetail}>{data.error_message}</Text>
+          ) : null}
+          <TouchableOpacity
+            style={[s.retryBtn, isRetrying && { opacity: 0.6 }]}
+            onPress={handleRetry}
+            disabled={isRetrying}
+            testID="retry-btn"
+          >
+            {isRetrying ? (
+              <ActivityIndicator size="small" color={colors.primaryForeground} />
+            ) : (
+              <Feather name="refresh-cw" size={15} color={colors.primaryForeground} />
+            )}
+            <Text style={s.retryBtnText}>إعادة المحاولة</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    if (isError) {
+      return (
         <View style={s.centered}>
           <Feather name="alert-circle" size={40} color={colors.mutedForeground} />
           <Text style={s.errorText}>
@@ -233,14 +317,17 @@ export default function CallDetailScreen() {
               : "تعذّر تحميل التحليل. تحقق من الاتصال وحاول مجدداً."}
           </Text>
         </View>
-      ) : data ? (
+      );
+    }
+
+    if (isDone && data) {
+      return (
         <ScrollView
           contentContainerStyle={{
             padding: 16,
             paddingBottom: insets.bottom + 100,
           }}
         >
-          {/* Sentiment + Customer evaluation row */}
           <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
             {data.sentiment && (
               <View
@@ -291,14 +378,12 @@ export default function CallDetailScreen() {
             )}
           </View>
 
-          {/* Summary */}
           {data.summary ? (
             <Section title="ملخص المكالمة" icon="file-text" colors={colors}>
               <Text style={s.bodyText}>{data.summary}</Text>
             </Section>
           ) : null}
 
-          {/* Action Items */}
           {data.action_items && data.action_items.length > 0 ? (
             <Section title="بنود الإجراء" icon="check-square" colors={colors}>
               {data.action_items.map((item, i) => (
@@ -310,7 +395,6 @@ export default function CallDetailScreen() {
             </Section>
           ) : null}
 
-          {/* Topics */}
           {data.topics && data.topics.length > 0 ? (
             <Section title="المواضيع" icon="tag" colors={colors}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -331,7 +415,6 @@ export default function CallDetailScreen() {
             </Section>
           ) : null}
 
-          {/* Transcription */}
           {data.transcription ? (
             <Section title="النص المفرَّغ" icon="mic" colors={colors}>
               <Text style={[s.bodyText, { color: colors.mutedForeground, fontSize: 13 }]}>
@@ -340,7 +423,25 @@ export default function CallDetailScreen() {
             </Section>
           ) : null}
         </ScrollView>
-      ) : null}
+      );
+    }
+
+    return null;
+  };
+
+  return (
+    <View style={s.container}>
+      <View style={s.header}>
+        <TouchableOpacity style={s.backBtn} onPress={() => router.back()} testID="back-btn">
+          <Feather name="arrow-right" size={18} color={colors.foreground} />
+        </TouchableOpacity>
+        <Text style={s.headerTitle}>تفاصيل التحليل</Text>
+        {isPending && (
+          <ActivityIndicator size="small" color={colors.primary} />
+        )}
+      </View>
+
+      {renderBody()}
     </View>
   );
 }
