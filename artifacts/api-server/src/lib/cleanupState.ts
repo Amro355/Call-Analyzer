@@ -1,18 +1,25 @@
+import { getSetting, setSetting } from "./database";
+
 export type CleanupState = {
   lastRunAt: string | null;
   lastDeletedCount: number | null;
 };
 
-const state: CleanupState = {
-  lastRunAt: null,
-  lastDeletedCount: null,
-};
+const KEYS = {
+  lastRunAt: "last_cleanup_at",
+  lastDeletedCount: "last_cleanup_deleted",
+} as const;
 
 export function recordCleanupRun(deleted: number): void {
-  state.lastRunAt = new Date().toISOString();
-  state.lastDeletedCount = deleted;
+  setSetting(KEYS.lastRunAt, new Date().toISOString());
+  setSetting(KEYS.lastDeletedCount, String(deleted));
 }
 
 export function getCleanupState(): CleanupState {
-  return { ...state };
+  const lastRunAt = getSetting(KEYS.lastRunAt);
+  const deletedRaw = getSetting(KEYS.lastDeletedCount);
+  return {
+    lastRunAt,
+    lastDeletedCount: deletedRaw !== null ? Number(deletedRaw) : null,
+  };
 }
