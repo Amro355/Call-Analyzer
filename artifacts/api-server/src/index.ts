@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { deleteOldAudio } from "./lib/audioStorage";
 
 const rawPort = process.env["PORT"];
 
@@ -22,4 +23,15 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+
+  const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+  async function runAudioCleanup() {
+    logger.info("Running scheduled audio cleanup (files older than 7 days)");
+    const deleted = await deleteOldAudio(7);
+    logger.info({ deleted }, "Scheduled audio cleanup complete");
+  }
+
+  runAudioCleanup();
+  setInterval(runAudioCleanup, CLEANUP_INTERVAL_MS);
 });
