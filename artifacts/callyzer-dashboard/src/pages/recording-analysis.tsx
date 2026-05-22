@@ -1,6 +1,7 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/Layout";
+import { useAnalysisNotifier } from "@/contexts/AnalysisNotifierContext";
 import {
   Upload,
   Mic,
@@ -258,6 +259,7 @@ function AnalysisCard({ item }: { item: AnalysisResult }) {
 
 export default function RecordingAnalysisPage() {
   const qc = useQueryClient();
+  const { clearNewlyCompleted } = useAnalysisNotifier();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -265,6 +267,10 @@ export default function RecordingAnalysisPage() {
   const [uploadedPendingId, setUploadedPendingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    clearNewlyCompleted();
+  }, []);
 
   const { data: analyses = [], isLoading } = useQuery({
     queryKey: ["analyses"],

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
+import { useAnalysisNotifier } from "@/contexts/AnalysisNotifierContext";
 
 const navItems = [
   { href: "/", label: "لوحة التحكم", icon: LayoutDashboard, testId: "nav-dashboard" },
@@ -26,6 +27,7 @@ const navItems = [
 
 export function Sidebar() {
   const [location] = useLocation();
+  const { newlyCompletedCount } = useAnalysisNotifier();
   const [dark, setDark] = useState(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem("theme") === "dark";
@@ -61,6 +63,7 @@ export function Sidebar() {
       <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
         {navItems.map(({ href, label, icon: Icon, testId }) => {
           const isActive = href === "/" ? location === "/" : location.startsWith(href);
+          const showBadge = href === "/recording-analysis" && newlyCompletedCount > 0;
           return (
             <Link
               key={href}
@@ -74,7 +77,15 @@ export function Sidebar() {
               )}
             >
               <Icon size={17} className="flex-shrink-0" />
-              <span>{label}</span>
+              <span className="flex-1">{label}</span>
+              {showBadge && (
+                <span
+                  data-testid="analysis-badge"
+                  className="min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center leading-none"
+                >
+                  {newlyCompletedCount > 9 ? "9+" : newlyCompletedCount}
+                </span>
+              )}
             </Link>
           );
         })}

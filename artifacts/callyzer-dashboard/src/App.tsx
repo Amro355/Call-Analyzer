@@ -2,6 +2,7 @@ import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AnalysisNotifierProvider } from "@/contexts/AnalysisNotifierContext";
 import NotFound from "@/pages/not-found";
 import DashboardPage from "@/pages/dashboard";
 import CallsPage from "@/pages/calls";
@@ -40,7 +41,9 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <Router />
+          <AnalysisNotifierProvider>
+            <Router />
+          </AnalysisNotifierProvider>
         </WouterRouter>
         <Toaster />
       </TooltipProvider>
