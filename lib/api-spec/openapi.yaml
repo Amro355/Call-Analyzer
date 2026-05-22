@@ -864,9 +864,17 @@ components:
           type: ["string", "null"]
         lastDeletedCount:
           type: ["integer", "null"]
+        storageTotalBytes:
+          type: integer
+          description: Total size in bytes of all currently stored audio files
+        storageFileCount:
+          type: integer
+          description: Number of audio files currently stored
       required:
         - lastRunAt
         - lastDeletedCount
+        - storageTotalBytes
+        - storageFileCount
 
     ErrorResponse:
       type: object

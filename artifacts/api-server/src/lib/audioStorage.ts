@@ -31,6 +31,21 @@ async function getTotalStorageBytes(): Promise<number> {
   return total;
 }
 
+export async function getStorageStats(): Promise<{ storageTotalBytes: number; storageFileCount: number }> {
+  try {
+    const bucket = getBucket();
+    const [files] = await bucket.getFiles({ prefix: AUDIO_PREFIX });
+    let storageTotalBytes = 0;
+    for (const file of files) {
+      const [meta] = await file.getMetadata();
+      storageTotalBytes += parseInt((meta.size as string) ?? "0", 10);
+    }
+    return { storageTotalBytes, storageFileCount: files.length };
+  } catch {
+    return { storageTotalBytes: 0, storageFileCount: 0 };
+  }
+}
+
 export async function saveAudioBuffer(
   buffer: Buffer,
   filename: string,

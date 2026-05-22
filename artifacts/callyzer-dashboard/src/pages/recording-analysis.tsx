@@ -21,6 +21,7 @@ import {
   RefreshCw,
   XCircle,
   Trash2,
+  HardDrive,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
@@ -487,35 +488,68 @@ export default function RecordingAnalysisPage() {
           )}
         </div>
 
-        <div className="bg-card border border-border rounded-xl p-5">
-          <div className="flex items-center gap-2 mb-3">
-            <Trash2 size={15} className="text-muted-foreground" />
-            <h3 className="text-sm font-semibold text-foreground">عملية التنظيف التلقائي</h3>
+        <div className="bg-card border border-border rounded-xl p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <HardDrive size={15} className="text-muted-foreground" />
+            <h3 className="text-sm font-semibold text-foreground">التخزين الصوتي</h3>
           </div>
-          {cleanupStatus?.lastRunAt ? (
-            <div className="flex flex-wrap gap-4 text-sm">
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Clock size={13} />
-                <span>
-                  آخر تشغيل:{" "}
-                  <span className="text-foreground font-medium">
-                    {formatDistanceToNow(new Date(cleanupStatus.lastRunAt), { addSuffix: true, locale: ar })}
-                  </span>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <HardDrive size={13} />
+              <span>
+                الحجم الإجمالي:{" "}
+                <span className="text-foreground font-medium">
+                  {cleanupStatus
+                    ? cleanupStatus.storageTotalBytes >= 1024 * 1024
+                      ? `${(cleanupStatus.storageTotalBytes / (1024 * 1024)).toFixed(1)} MB`
+                      : cleanupStatus.storageTotalBytes >= 1024
+                        ? `${(cleanupStatus.storageTotalBytes / 1024).toFixed(1)} KB`
+                        : `${cleanupStatus.storageTotalBytes} B`
+                    : "—"}
                 </span>
-              </div>
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Trash2 size={13} />
-                <span>
-                  ملفات محذوفة:{" "}
-                  <span className="text-foreground font-medium">{cleanupStatus.lastDeletedCount ?? 0}</span>
-                </span>
-              </div>
+              </span>
             </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              لم تُشغَّل عملية التنظيف بعد منذ بدء الخادم — تعمل تلقائياً كل 24 ساعة.
-            </p>
-          )}
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <FileAudio size={13} />
+              <span>
+                الملفات المخزنة:{" "}
+                <span className="text-foreground font-medium">
+                  {cleanupStatus ? cleanupStatus.storageFileCount : "—"}
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <div className="border-t border-border pt-3">
+            <div className="flex items-center gap-2 mb-2">
+              <Trash2 size={13} className="text-muted-foreground" />
+              <span className="text-xs font-semibold text-muted-foreground">التنظيف التلقائي</span>
+            </div>
+            {cleanupStatus?.lastRunAt ? (
+              <div className="flex flex-wrap gap-4 text-sm">
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <Clock size={13} />
+                  <span>
+                    آخر تشغيل:{" "}
+                    <span className="text-foreground font-medium">
+                      {formatDistanceToNow(new Date(cleanupStatus.lastRunAt), { addSuffix: true, locale: ar })}
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <Trash2 size={13} />
+                  <span>
+                    ملفات محذوفة:{" "}
+                    <span className="text-foreground font-medium">{cleanupStatus.lastDeletedCount ?? 0}</span>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                لم تُشغَّل عملية التنظيف بعد منذ بدء الخادم — تعمل تلقائياً كل 24 ساعة.
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </Layout>

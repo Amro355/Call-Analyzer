@@ -358,4 +358,6 @@ export const GetSheetsStatusResponse = zod.object({
 export const GetCleanupStatusResponse = zod.object({
   lastRunAt: zod.string().nullable(),
   lastDeletedCount: zod.number().nullable(),
+  storageTotalBytes: zod.number(),
+  storageFileCount: zod.number(),
 });

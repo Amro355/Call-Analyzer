@@ -11,4 +11,8 @@ export interface CleanupStatusResponse {
   lastRunAt: string | null;
   /** @nullable */
   lastDeletedCount: number | null;
+  /** Total size in bytes of all currently stored audio files */
+  storageTotalBytes: number;
+  /** Number of audio files currently stored */
+  storageFileCount: number;
 }
