@@ -220,6 +220,36 @@ router.delete("/analysis/:id", (req: Request, res: Response): void => {
   res.json({ deleted: true });
 });
 
+// POST /api/analysis/analyze-orphan — analyze an existing audio file in object storage
+// Body: { objectPath: string, phone?: string }
+router.post("/analysis/analyze-orphan", async (req: Request, res: Response): Promise<void> => {
+  const objectPath = typeof req.body?.objectPath === "string" ? req.body.objectPath : "";
+  const phone = typeof req.body?.phone === "string" ? req.body.phone : null;
+  if (!objectPath || !objectPath.startsWith("callyzer-audio/")) {
+    res.status(400).json({ error: "مسار غير صالح" }); return;
+  }
+  const db = getDb();
+  const existing = db.prepare("SELECT id FROM call_analysis WHERE audio_object_path = ?").get(objectPath) as { id: number } | undefined;
+  if (existing) {
+    res.status(409).json({ error: "هذا الملف مرتبط بتحليل بالفعل", id: existing.id }); return;
+  }
+  const filename = objectPath.split("/").pop() ?? "recording.mp3";
+  const ins = db.prepare(`INSERT INTO call_analysis (phone, call_id, filename, status, audio_object_path) VALUES (?, NULL, ?, 'pending', ?)`).run(phone, filename, objectPath);
+  const pendingId = ins.lastInsertRowid as number;
+  res.status(202).json({ status: "processing", filename, pending_id: pendingId });
+
+  (async () => {
+    try {
+      const buffer = await loadAudioBuffer(objectPath);
+      await processAnalysis(buffer, filename, phone, null, pendingId);
+    } catch (err) {
+      logger.error({ err, objectPath }, "Orphan analysis failed");
+      db.prepare(`UPDATE call_analysis SET status='failed', error_message=? WHERE id=?`)
+        .run(err instanceof Error ? err.message : String(err), pendingId);
+    }
+  })().catch((err) => logger.error({ err }, "analyze-orphan unhandled rejection"));
+});
+
 // POST /api/analysis/cleanup — delete audio files older than N days (default 7)
 // This can be called periodically (e.g. from a cron job or health endpoint)
 router.post("/analysis/cleanup", async (_req: Request, res: Response): Promise<void> => {

@@ -1,6 +1,8 @@
 import "../lib/backgroundSync";
 import { startCallEndMonitoring, CALL_MONITOR_ENABLED_KEY } from "../lib/callEndDetector";
 import { syncDeviceContacts, LAST_CONTACT_SYNC_KEY } from "../lib/contactSync";
+import { scanAndUploadNewRecordings, isAutoscanEnabled } from "../lib/recordingsWatcher";
+import { AppState } from "react-native";
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -78,7 +80,21 @@ export default function RootLayout() {
       }
     });
 
-    return () => { stop?.(); };
+    // Run an immediate recordings scan on app startup if autoscan is enabled
+    // so any new recordings made while the app was closed get uploaded right away.
+    const runScanIfEnabled = () => {
+      isAutoscanEnabled().then((enabled) => {
+        if (enabled) scanAndUploadNewRecordings().catch(() => {/* silent */});
+      });
+    };
+    runScanIfEnabled();
+
+    // Also scan whenever the app returns to the foreground.
+    const appSub = AppState.addEventListener("change", (next) => {
+      if (next === "active") runScanIfEnabled();
+    });
+
+    return () => { stop?.(); appSub.remove(); };
   }, []);
 
   const [fontsLoaded, fontError] = useFonts({

@@ -423,26 +423,38 @@ export default function RecordingAnalysisPage() {
     dismissMutation.mutate(item);
   }, [dismissMutation]);
 
-  const handleFile = (file: File) => {
+  // Auto-analyze immediately on file selection — no separate button press needed.
+  const handleFile = useCallback((file: File) => {
     setSelectedFile(file);
     setUploadedPendingId(null);
     setError(null);
-  };
+    const fd = new FormData();
+    fd.append("audio", file);
+    if (phone.trim()) fd.append("phone", phone.trim());
+    mutation.mutate(fd);
+  }, [phone, mutation]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
     const file = e.dataTransfer.files[0];
     if (file) handleFile(file);
-  }, []);
+  }, [handleFile]);
 
-  const handleAnalyze = () => {
-    if (!selectedFile) return;
-    const fd = new FormData();
-    fd.append("audio", selectedFile);
-    if (phone.trim()) fd.append("phone", phone.trim());
-    mutation.mutate(fd);
-  };
+  const analyzeOrphanMutation = useMutation({
+    mutationFn: (objectPath: string) =>
+      fetch("/api/analysis/analyze-orphan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objectPath }),
+      }).then(async (r) => {
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "فشل التحليل");
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["analyses"] });
+      qc.invalidateQueries({ queryKey: ["storageFiles"] });
+    },
+  });
 
   return (
     <Layout title="تحليل التسجيلات">
@@ -492,37 +504,15 @@ export default function RecordingAnalysisPage() {
             )}
           </div>
 
-          <div className="mt-4 flex gap-3">
+          <div className="mt-4">
             <input
               type="text"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="رقم الهاتف (اختياري)"
-              className="flex-1 bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              placeholder="رقم الهاتف (اختياري) — أضِفه قبل اختيار الملف"
+              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
               dir="ltr"
             />
-            <button
-              onClick={handleAnalyze}
-              disabled={!selectedFile || mutation.isPending}
-              className={cn(
-                "flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-colors",
-                selectedFile && !mutation.isPending
-                  ? "bg-primary text-white hover:bg-primary/90"
-                  : "bg-muted text-muted-foreground cursor-not-allowed"
-              )}
-            >
-              {mutation.isPending ? (
-                <>
-                  <Loader2 size={15} className="animate-spin" />
-                  جارٍ التحليل...
-                </>
-              ) : (
-                <>
-                  <Sparkles size={15} />
-                  تحليل
-                </>
-              )}
-            </button>
           </div>
 
           {mutation.isPending && (
@@ -662,20 +652,41 @@ export default function RecordingAnalysisPage() {
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">
-                هذه الملفات موجودة في التخزين لكن لا يوجد لها سجل تحليل — يمكنك الاستماع إليها أدناه.
+                هذه الملفات موجودة في التخزين لكن لا يوجد لها سجل تحليل — اضغط "تحليل" لتفريغها وتحليلها.
               </p>
               <div className="space-y-2">
                 {orphanedFiles.map((f) => {
                   const name = f.objectPath.split("/").pop() ?? f.objectPath;
                   const audioUrl = `/api/analysis/audio/object?path=${encodeURIComponent(f.objectPath)}`;
+                  const isAnalyzing = analyzeOrphanMutation.isPending && analyzeOrphanMutation.variables === f.objectPath;
                   return (
                     <div key={f.objectPath} className="bg-muted/40 rounded-lg p-3 space-y-1.5">
-                      <p className="text-xs text-muted-foreground font-mono truncate">{name}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs text-muted-foreground font-mono truncate flex-1">{name}</p>
+                        <button
+                          onClick={() => analyzeOrphanMutation.mutate(f.objectPath)}
+                          disabled={isAnalyzing}
+                          className={cn(
+                            "flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors flex-shrink-0",
+                            isAnalyzing
+                              ? "bg-muted text-muted-foreground cursor-not-allowed"
+                              : "bg-primary text-white hover:bg-primary/90"
+                          )}
+                        >
+                          {isAnalyzing ? (<><Loader2 size={11} className="animate-spin" />جارٍ التحليل</>) : (<><Sparkles size={11} />تحليل</>)}
+                        </button>
+                      </div>
                       <audio controls className="w-full h-8" src={audioUrl} preload="none" />
                     </div>
                   );
                 })}
               </div>
+              {analyzeOrphanMutation.error && (
+                <p className="text-xs text-destructive flex items-center gap-1">
+                  <AlertCircle size={11} />
+                  {(analyzeOrphanMutation.error as Error).message}
+                </p>
+              )}
             </div>
           )}
         </div>

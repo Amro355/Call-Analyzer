@@ -52,13 +52,9 @@ export async function processAnalysis(
   try {
     logger.info({ filename, size: buffer.length }, "Normalizing audio to mp3...");
 
-    let mp3Buffer: Buffer;
-    try {
-      mp3Buffer = await normalizeToMp3(buffer);
-    } catch (err) {
-      logger.warn({ err, filename }, "ffmpeg normalize failed — sending original buffer as fallback");
-      mp3Buffer = buffer;
-    }
+    // Always normalize. No fallback — if ffmpeg can't read the file we MUST fail clearly,
+    // never send the raw bytes to Groq (it rejects unknown containers with a confusing error).
+    const mp3Buffer = await normalizeToMp3(buffer);
 
     logger.info({ filename, originalSize: buffer.length, mp3Size: mp3Buffer.length }, "Transcribing audio...");
 

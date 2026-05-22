@@ -187,7 +187,18 @@ export default function SettingsScreen() {
       const uri = await pickRecordingsFolder();
       if (uri) {
         setFolderUri(uri);
-        setScanMsg("✓ تم اختيار المجلد");
+        setScanMsg("✓ تم اختيار المجلد — جارٍ الفحص الأول...");
+        // Enable autoscan automatically (user clearly wants automatic uploads)
+        await setAutoscanEnabled(true);
+        setAutoscan(true);
+        // Kick off immediate scan so the user sees uploads right away
+        try {
+          const result = await scanAndUploadNewRecordings();
+          setLastScanResult(result);
+          setScanMsg(`✓ تم رفع ${result.uploaded} من أصل ${result.scanned} ملف — الفحص التلقائي مفعّل`);
+        } catch (e: unknown) {
+          setScanMsg(`✓ تم اختيار المجلد — لكن الفحص الأول فشل: ${String(e)}`);
+        }
       } else {
         setScanMsg("لم يتم اختيار مجلد");
       }
