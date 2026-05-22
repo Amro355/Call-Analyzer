@@ -63,10 +63,13 @@ router.post("/sync", async (req, res): Promise<void> => {
   const tx = db.transaction(() => {
     for (const call of calls) {
       // Determine if this is a new contact BEFORE inserting the call
+      // A caller is "new" only when BOTH conditions hold:
+      //   1. Phone not in contacts table (never called before)
+      //   2. No saved name (not a known/saved contact in the device)
       const existing = db
         .prepare("SELECT id FROM contacts WHERE phone = ?")
         .get(call.phone);
-      const isFirst = existing ? 0 : 1;
+      const isFirst = (!existing && !call.caller_name) ? 1 : 0;
 
       // Attempt to insert the call (IGNORE means duplicate call_id is skipped)
       const result = insertCall.run(
@@ -146,11 +149,18 @@ router.post("/sync/check-new", async (req, res): Promise<void> => {
   const { phones } = parsed.data;
   const db = getDb();
 
+  // A phone is "new" only if it's not in the contacts table AND has no saved name.
+  // The check-new endpoint receives raw phone numbers without names, so we check
+  // the contacts table name field: if a contact exists with a non-null name, it's a saved contact.
   const newPhones = phones.filter((phone) => {
     const contact = db
-      .prepare("SELECT id FROM contacts WHERE phone = ?")
-      .get(phone);
-    return !contact;
+      .prepare("SELECT id, name FROM contacts WHERE phone = ?")
+      .get(phone) as { id: number; name: string | null } | undefined;
+    // Not new if already in contacts table with a saved name
+    if (contact && contact.name) return false;
+    // Not new if already in contacts table (called before, even without a name)
+    if (contact) return false;
+    return true;
   });
 
   res.json(CheckNewCallersResponse.parse({ newPhones }));

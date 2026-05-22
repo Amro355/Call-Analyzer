@@ -128,16 +128,17 @@ export async function syncCallLog(sinceOverrideMs?: number): Promise<SyncResult>
     return { synced: 0, firstCallers: 0, skipped: 0, error: "تم رفض صلاحية قراءة سجل المكالمات" };
   }
 
+  // On first sync (no LAST_SYNC_TS_KEY stored) fetch ALL call history (minTimestamp=0).
+  // On subsequent syncs, only fetch calls since the last sync timestamp.
   const sinceMs =
     sinceOverrideMs ??
-    (lastSyncTs
-      ? parseInt(lastSyncTs)
-      : Date.now() - 7 * 24 * 60 * 60 * 1000);
+    (lastSyncTs ? parseInt(lastSyncTs) : 0);
 
   let rawCalls: import("expo-call-log").CallLog[] = [];
   try {
     const CallLog = (await import("expo-call-log")).default;
-    rawCalls = await CallLog.load(200, { minTimestamp: sinceMs });
+    // Load up to 5000 calls to capture full history
+    rawCalls = await CallLog.load(5000, { minTimestamp: sinceMs });
   } catch {
     return {
       synced: 0,

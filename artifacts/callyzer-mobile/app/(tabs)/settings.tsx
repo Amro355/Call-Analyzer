@@ -63,6 +63,7 @@ export default function SettingsScreen() {
   const [bgEnabled, setBgEnabled] = useState(false);
   const [syncInterval, setSyncInterval] = useState(15);
   const [manualSyncing, setManualSyncing] = useState(false);
+  const [fullSyncing, setFullSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState("");
   const [lastManualSync, setLastManualSync] = useState<string | null>(null);
   const [lastBgSync, setLastBgSync] = useState<string | null>(null);
@@ -292,6 +293,42 @@ export default function SettingsScreen() {
     } finally {
       setManualSyncing(false);
     }
+  }
+
+  async function runFullSync() {
+    Alert.alert(
+      "مزامنة السجل الكامل",
+      "سيتم جلب كامل سجل المكالمات من الذاكرة (حتى 5000 مكالمة). قد تستغرق المزامنة وقتاً أطول من المعتاد.",
+      [
+        { text: "إلغاء", style: "cancel" },
+        {
+          text: "تأكيد",
+          onPress: async () => {
+            setFullSyncing(true);
+            setSyncMsg("");
+            try {
+              // Clear last sync timestamp so syncCallLog starts from timestamp 0
+              await AsyncStorage.removeItem(LAST_SYNC_TS_KEY);
+              const result = await syncCallLog(0);
+              if (result.error) {
+                setSyncMsg(`تنبيه: ${result.error}`);
+              } else {
+                setSyncMsg(`✓ مزامنة كاملة: ${result.synced} مكالمة, ${result.firstCallers} متصل جديد`);
+                setLastManualSync(new Date().toLocaleTimeString("ar"));
+                if (Platform.OS !== "web") {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                }
+                refetchDevices();
+              }
+            } catch (e: unknown) {
+              setSyncMsg(`فشل: ${String(e)}`);
+            } finally {
+              setFullSyncing(false);
+            }
+          },
+        },
+      ],
+    );
   }
 
   async function runContactsSync() {
@@ -669,6 +706,24 @@ export default function SettingsScreen() {
             {manualSyncing ? "جارٍ المزامنة..." : "مزامنة الآن"}
           </Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={[s.syncBtn, { backgroundColor: colors.accent, marginBottom: 0 }, fullSyncing && { opacity: 0.7 }]}
+          onPress={runFullSync}
+          disabled={fullSyncing || manualSyncing}
+          testID="full-sync-btn"
+        >
+          {fullSyncing ? (
+            <ActivityIndicator color={colors.accentForeground} size="small" />
+          ) : (
+            <Feather name="database" size={18} color={colors.accentForeground} />
+          )}
+          <Text style={[s.syncBtnText, { color: colors.accentForeground }]}>
+            {fullSyncing ? "جارٍ جلب السجل الكامل..." : "مزامنة السجل الكامل"}
+          </Text>
+        </TouchableOpacity>
+        <Text style={[s.rowSub, { textAlign: "center", marginTop: 6 }]}>
+          يجلب كامل السجل (حتى 5000 مكالمة) — استخدمه مرة واحدة فقط
+        </Text>
       </View>
 
       <Text style={s.section}>مزامنة جهات الاتصال</Text>
