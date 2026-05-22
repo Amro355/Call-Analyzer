@@ -7,7 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "callyzer-mobile",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "splash": {
       "image": "./assets/images/icon.png",
       "resizeMode": "contain",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.callyzer.mobile",
-      "versionCode": 10,
+      "versionCode": 11,
       "permissions": [
         "READ_CALL_LOG",
         "READ_PHONE_STATE",
@@ -31,16 +31,20 @@
       "favicon": "./assets/images/icon.png"
     },
     "plugins": [
-      [
-        "expo-router",
-        {
-          "origin": "https://replit.com/"
-        }
-      ],
+      "expo-router",
       "expo-font",
       "expo-web-browser",
       "./plugins/phoneStatePlugin",
-      "./plugins/callMonitorPlugin"
+      "./plugins/callMonitorPlugin",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
+        }
+      ]
     ],
     "updates": {
       "enabled": false
