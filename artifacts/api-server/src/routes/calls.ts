@@ -15,7 +15,7 @@ router.get("/calls", async (req, res): Promise<void> => {
     return;
   }
 
-  const { type, device_id, date_from, date_to, search, first_only, page = 1, limit = 25 } =
+  const { type, device_id, date_from, date_to, search, first_only, analysis_status, page = 1, limit = 25 } =
     params.data;
 
   const db = getDb();
@@ -46,6 +46,12 @@ router.get("/calls", async (req, res): Promise<void> => {
   }
   if (first_only) {
     conditions.push("c.is_first_call = 1");
+  }
+  if (analysis_status) {
+    conditions.push(
+      "(SELECT status FROM call_analysis WHERE call_id = c.call_id ORDER BY id DESC LIMIT 1) = ?"
+    );
+    args.push(analysis_status);
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

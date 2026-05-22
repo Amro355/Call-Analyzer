@@ -166,6 +166,7 @@ export default function CallsPage() {
   const [firstOnly, setFirstOnly] = useState(initialFirstOnly);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [analysisStatusFilter, setAnalysisStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [selectedCall, setSelectedCall] = useState<CallRow | null>(null);
   const [retryingCallId, setRetryingCallId] = useState<string | null>(null);
@@ -181,6 +182,7 @@ export default function CallsPage() {
     first_only: firstOnly || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
+    analysis_status: (analysisStatusFilter || undefined) as "pending" | "done" | "failed" | undefined,
     page,
     limit: 25,
   };
@@ -214,6 +216,7 @@ export default function CallsPage() {
     if (firstOnly) q.set("first_only", "true");
     if (dateFrom) q.set("date_from", dateFrom);
     if (dateTo) q.set("date_to", dateTo);
+    if (analysisStatusFilter) q.set("analysis_status", analysisStatusFilter);
     window.open(`/api/export/csv?${q.toString()}`, "_blank");
   };
 
@@ -371,6 +374,18 @@ export default function CallsPage() {
                 {d.device_name ?? d.device_id}
               </option>
             ))}
+          </select>
+
+          <select
+            data-testid="filter-analysis-status"
+            value={analysisStatusFilter}
+            onChange={(e) => { setAnalysisStatusFilter(e.target.value); setPage(1); }}
+            className="bg-background border border-input rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="">حالة التحليل: الكل</option>
+            <option value="pending">جارٍ</option>
+            <option value="done">مكتمل</option>
+            <option value="failed">فشل</option>
           </select>
 
           <input
