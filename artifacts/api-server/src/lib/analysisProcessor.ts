@@ -142,7 +142,9 @@ const HALLUCINATION_PATTERNS = [
 
 export function isLikelyHallucination(text: string): boolean {
   const t = text.trim();
-  if (t.length < 15) return true;
+  // Only reject truly empty output — short real speech is valid
+  // ("مرحبا" = 6 chars, "آلو" = 3 chars — these ARE real transcriptions)
+  if (t.length < 3) return true;
   return HALLUCINATION_PATTERNS.some((p) => p.test(t));
 }
 
@@ -213,9 +215,11 @@ export async function processAnalysis(
     const rawTranscription = transcriptionResp.text ?? "";
     const language = (transcriptionResp as { language?: string }).language ?? "ar";
 
+    logger.info({ filename, whisperText: rawTranscription.slice(0, 200), len: rawTranscription.length }, "Whisper raw output");
+
     if (isLikelyHallucination(rawTranscription)) {
       logger.warn({ filename, text: rawTranscription }, "Whisper hallucination detected — rejecting");
-      throw new Error("لم نتمكن من سماع كلام واضح في التسجيل. تأكد من جودة التسجيل وحاول مرة أخرى.");
+      throw new Error(`لم نتمكن من سماع كلام واضح في التسجيل. تأكد من جودة التسجيل وحاول مرة أخرى. (Whisper: "${rawTranscription.slice(0, 60)}")`);
     }
 
     logger.info({ chars: rawTranscription.length }, "Whisper done — running LLM cleanup + analysis in parallel...");

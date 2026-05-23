@@ -220,6 +220,30 @@ router.delete("/analysis/:id", (req: Request, res: Response): void => {
   res.json({ deleted: true });
 });
 
+// POST /api/analysis/retry-id/:id — retry a failed analysis row by its numeric id
+// Works even when the row has no call_id (e.g. manually uploaded files)
+router.post("/analysis/retry-id/:id", async (req: Request, res: Response): Promise<void> => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: "معرّف غير صالح" }); return; }
+  const db = getDb();
+  const row = db.prepare("SELECT id, filename, phone, call_id, audio_object_path FROM call_analysis WHERE id = ?")
+    .get(id) as { id: number; filename: string | null; phone: string | null; call_id: string | null; audio_object_path: string | null } | undefined;
+  if (!row) { res.status(404).json({ error: "التحليل غير موجود" }); return; }
+  if (!row.audio_object_path) { res.status(200).json({ needs_upload: true, reason: "no_stored_audio" }); return; }
+  db.prepare("UPDATE call_analysis SET status = 'pending', error_message = NULL, created_at = datetime('now') WHERE id = ?").run(id);
+  res.status(202).json({ status: "processing", id, filename: row.filename, source: "stored_audio" });
+  (async () => {
+    try {
+      const buffer = await loadAudioBuffer(row.audio_object_path!);
+      await processAnalysis(buffer, row.filename ?? "recording.mp4", row.phone, row.call_id, id);
+    } catch (err) {
+      logger.error({ err, id }, "retry-id failed");
+      db.prepare("UPDATE call_analysis SET status = 'failed', error_message = ? WHERE id = ?")
+        .run(err instanceof Error ? err.message : String(err), id);
+    }
+  })().catch((err) => logger.error({ err }, "retry-id unhandled"));
+});
+
 // POST /api/analysis/analyze-orphan — analyze an existing audio file in object storage
 // Body: { objectPath: string, phone?: string }
 router.post("/analysis/analyze-orphan", async (req: Request, res: Response): Promise<void> => {
