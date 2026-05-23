@@ -39,6 +39,7 @@ import {
   getFailedUploadCount,
   resetFailedUploadCount,
   type ScanResult,
+  type ScanProgressCallback,
 } from "../../lib/recordingsWatcher";
 import {
   startCallEndMonitoring,
@@ -78,6 +79,7 @@ export default function SettingsScreen() {
   const [autoscan, setAutoscan] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState("");
+  const [scanProgress, setScanProgress] = useState<{ current: number; total: number; filename: string } | null>(null);
   const [lastScanResult, setLastScanResult] = useState<ScanResult | null>(null);
   const [monitorEnabled, setMonitorEnabled] = useState(false);
   const [lastUploadTime, setLastUploadTime] = useState<string | null>(null);
@@ -217,19 +219,37 @@ export default function SettingsScreen() {
   async function handleScanNow() {
     setScanning(true);
     setScanMsg("");
+    setScanProgress(null);
     setLastScanResult(null);
+
+    const onProgress: ScanProgressCallback = (current, total, filename) => {
+      setScanProgress({ current, total, filename });
+    };
+
     try {
-      const result = await scanAndUploadNewRecordings();
+      const result = await scanAndUploadNewRecordings(onProgress);
       setLastScanResult(result);
-      if (result.errors.length > 0 && result.uploaded === 0) {
+      setScanProgress(null);
+
+      const failedAnalysis = result.errors.filter((e) => e.includes("فشل التحليل")).length;
+      const failedUpload = result.failed - failedAnalysis;
+      const parts: string[] = [];
+      if (result.uploaded > 0) parts.push(`✓ تم تحليل ${result.uploaded}`);
+      if (failedUpload > 0) parts.push(`فشل رفع ${failedUpload}`);
+      if (failedAnalysis > 0) parts.push(`فشل تحليل ${failedAnalysis}`);
+
+      if (parts.length === 0 && result.errors.length > 0) {
         setScanMsg(`تنبيه: ${result.errors[0]}`);
+      } else if (parts.length === 0) {
+        setScanMsg("✓ لا توجد ملفات جديدة للرفع");
       } else {
-        setScanMsg(`✓ تم رفع ${result.uploaded} من أصل ${result.scanned} ملف`);
+        setScanMsg(parts.join(" · "));
         if (Platform.OS !== "web") {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }
       }
     } catch (e: unknown) {
+      setScanProgress(null);
       setScanMsg(`فشل: ${String(e)}`);
     } finally {
       setScanning(false);
@@ -905,7 +925,7 @@ export default function SettingsScreen() {
               ) : (
                 <Feather name="upload-cloud" size={17} color={colors.primary} />
               )}
-              <Text style={s.syncBtnText}>{scanning ? "جارٍ الفحص..." : "فحص ورفع الآن"}</Text>
+              <Text style={s.syncBtnText}>{scanning ? "جارٍ التحليل..." : "فحص ورفع الآن"}</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -937,11 +957,20 @@ export default function SettingsScreen() {
           </View>
         ) : null}
 
-        {scanMsg !== "" && (
+        {scanning && scanProgress ? (
+          <View style={{ marginTop: 8 }}>
+            <Text style={[s.syncMsg, { color: colors.primary }]}>
+              جارٍ تحليل ملف {scanProgress.current} من {scanProgress.total}...
+            </Text>
+            <Text style={[s.cardSub, { fontSize: 11, marginTop: 2 }]} numberOfLines={1}>
+              {scanProgress.filename}
+            </Text>
+          </View>
+        ) : scanMsg !== "" ? (
           <Text style={[s.syncMsg, scanMsg.includes("✓") ? { color: "#16a34a" } : {}]}>
             {scanMsg}
           </Text>
-        )}
+        ) : null}
 
         {lastScanResult && lastScanResult.errors.length > 0 ? (
           <View style={{ marginTop: 8 }}>

@@ -79,7 +79,33 @@ async function persistUploadedSet(set: Set<string>): Promise<void> {
   await AsyncStorage.setItem(UPLOADED_RECORDINGS_KEY, JSON.stringify(trimmed));
 }
 
-export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
+export type ScanProgressCallback = (current: number, total: number, filename: string) => void;
+
+const POLL_INTERVAL_MS = 5000;
+const POLL_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
+
+async function pollUntilDone(serverUrl: string, pendingId: number): Promise<"done" | "failed" | "timeout"> {
+  const base = serverUrl.replace(/\/$/, "");
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await new Promise<void>((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    try {
+      const res = await fetch(`${base}/api/analysis/${pendingId}`);
+      if (!res.ok) continue;
+      const data = await res.json() as { status?: string };
+      if (data.status === "done") return "done";
+      if (data.status === "failed") return "failed";
+      // still pending — keep polling
+    } catch {
+      // network hiccup — keep trying
+    }
+  }
+  return "timeout";
+}
+
+export async function scanAndUploadNewRecordings(
+  onProgress?: ScanProgressCallback,
+): Promise<ScanResult> {
   const result: ScanResult = { scanned: 0, uploaded: 0, failed: 0, errors: [] };
 
   if (Platform.OS !== "android") {
@@ -121,10 +147,15 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
 
   const uploaded = await getUploadedSet();
   const newFiles = audioFiles.filter((uri) => !uploaded.has(uri));
+  const total = newFiles.length;
 
-  for (const fileUri of newFiles) {
+  for (let idx = 0; idx < total; idx++) {
+    const fileUri = newFiles[idx];
     const decoded = decodeURIComponent(fileUri);
     const filename = decoded.split("/").pop() ?? "recording.mp3";
+
+    onProgress?.(idx + 1, total, filename);
+
     try {
       // Copy from content:// to cache file:// so we can upload via FormData
       const cachePath = `${FileSystem.cacheDirectory}saf_${Date.now()}_${filename}`;
@@ -165,8 +196,18 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
         continue;
       }
 
+      const respData = await resp.json() as { pending_id?: number };
       uploaded.add(fileUri);
       result.uploaded += 1;
+
+      // Poll until this file's analysis is done/failed before uploading the next one
+      if (respData.pending_id != null) {
+        const pollResult = await pollUntilDone(serverUrl, respData.pending_id);
+        if (pollResult === "failed") {
+          result.errors.push(`${filename}: فشل التحليل`);
+        }
+        // timeout is treated as continuing (don't block forever)
+      }
     } catch (e) {
       result.failed += 1;
       result.errors.push(`${filename}: ${String(e)}`);
