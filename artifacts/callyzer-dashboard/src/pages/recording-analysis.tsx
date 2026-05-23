@@ -604,6 +604,19 @@ export default function RecordingAnalysisPage() {
     },
   });
 
+  const deleteAllOrphansMutation = useMutation({
+    mutationFn: () =>
+      fetch("/api/analysis/audio/orphans/all", {
+        method: "DELETE",
+      }).then(async (r) => {
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "فشل حذف الكل");
+        return r.json() as Promise<{ deleted: number }>;
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["storageFiles"] });
+    },
+  });
+
   return (
     <Layout title="تحليل التسجيلات">
       <div className="max-w-4xl mx-auto space-y-6">
@@ -840,9 +853,27 @@ export default function RecordingAnalysisPage() {
             <div className="border-t border-border pt-3 space-y-2">
               <div className="flex items-center gap-2">
                 <FileAudio size={13} className="text-amber-500" />
-                <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex-1">
                   تسجيلات بدون تحليل ({orphanedFiles.length})
                 </span>
+                {orphanedFiles.length > 1 && (
+                  <button
+                    onClick={() => deleteAllOrphansMutation.mutate()}
+                    disabled={deleteAllOrphansMutation.isPending || deleteOrphanMutation.isPending || analyzeOrphanMutation.isPending}
+                    className={cn(
+                      "flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex-shrink-0",
+                      deleteAllOrphansMutation.isPending || deleteOrphanMutation.isPending || analyzeOrphanMutation.isPending
+                        ? "bg-muted text-muted-foreground cursor-not-allowed"
+                        : "bg-destructive text-white hover:bg-destructive/90"
+                    )}
+                  >
+                    {deleteAllOrphansMutation.isPending ? (
+                      <><Loader2 size={11} className="animate-spin" />جارٍ الحذف</>
+                    ) : (
+                      <><Trash2 size={11} />حذف الكل</>
+                    )}
+                  </button>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">
                 هذه الملفات موجودة في التخزين لكن لا يوجد لها سجل تحليل — اضغط "تحليل" لتفريغها وتحليلها.

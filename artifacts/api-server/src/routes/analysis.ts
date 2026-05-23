@@ -461,6 +461,38 @@ router.get("/analysis/:id", (req: Request, res: Response): void => {
   });
 });
 
+// DELETE /api/analysis/audio/orphans/all — delete all orphaned audio files (not linked to any analysis)
+router.delete("/analysis/audio/orphans/all", async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const db = getDb();
+    const linkedPaths = new Set(
+      (db.prepare("SELECT audio_object_path FROM call_analysis WHERE audio_object_path IS NOT NULL").all() as { audio_object_path: string }[])
+        .map((r) => r.audio_object_path)
+    );
+
+    const bucketId = process.env["DEFAULT_OBJECT_STORAGE_BUCKET_ID"] ?? "";
+    if (!bucketId) { res.json({ deleted: 0 }); return; }
+
+    const bucket = objectStorageClient.bucket(bucketId);
+    const [gcsFiles] = await bucket.getFiles({ prefix: "callyzer-audio" });
+
+    const orphans = gcsFiles.filter((f) => !linkedPaths.has(f.name));
+    let deleted = 0;
+    for (const f of orphans) {
+      try {
+        await deleteAudio(f.name);
+        deleted++;
+      } catch (err) {
+        logger.warn({ err, path: f.name }, "Failed to delete orphan during bulk delete");
+      }
+    }
+    res.json({ deleted });
+  } catch (err) {
+    logger.error({ err }, "Failed to bulk-delete orphans");
+    res.status(500).json({ error: "فشل حذف الملفات اليتيمة" });
+  }
+});
+
 // DELETE /api/analysis/audio/orphan?path=callyzer-audio/... — delete a single orphaned audio file
 router.delete("/analysis/audio/orphan", async (req: Request, res: Response): Promise<void> => {
   const objectPath = typeof req.query["path"] === "string" ? req.query["path"] : "";
