@@ -75,7 +75,12 @@ router.post(
 
     const manualPhone = typeof req.body.phone === "string" && req.body.phone.trim() ? req.body.phone.trim() : null;
     const call_id = typeof req.body.call_id === "string" ? req.body.call_id : null;
-    const filename = req.file.originalname;
+    // Prefer the explicit header sent by the mobile app (guards against RN sending cache path basename).
+    // Fallback: strip any saf_<timestamp>_ prefix that may leak from the cache URI.
+    const rawFilename = (typeof req.headers["x-original-filename"] === "string" && req.headers["x-original-filename"].trim())
+      ? req.headers["x-original-filename"].trim()
+      : req.file.originalname;
+    const filename = rawFilename.replace(/^saf_\d+_/, "").replace(/^saf_latest_\d+_/, "");
     // Auto-extract from filename if not provided manually
     // Handles: phone_YYYYMMDD-HHMMSS_0550231107.m4a  and  phone_YYYYMMDD-HHMMSS_0550231107_CALLID.m4a
     const phone = manualPhone ?? extractPhoneFromFilename(filename);

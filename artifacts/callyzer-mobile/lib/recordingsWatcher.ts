@@ -147,7 +147,9 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
       const phone = extractPhoneFromFilename(filename);
       if (phone) formData.append("phone", phone);
 
-      const uploadHeaders: Record<string, string> = {};
+      const uploadHeaders: Record<string, string> = {
+        "X-Original-Filename": filename,
+      };
       if (newCallersOnly) {
         uploadHeaders["X-New-Callers-Only"] = "true";
       }
@@ -238,7 +240,9 @@ export async function uploadLatestRecording(callId?: string, newCallersOnly?: bo
     if (phone) formData.append("phone", phone);
     if (callId) formData.append("call_id", callId);
 
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {
+      "X-Original-Filename": filename,
+    };
     if (newCallersOnly) headers["X-New-Callers-Only"] = "true";
 
     const resp = await fetch(`${serverUrl.replace(/\/$/, "")}/api/analysis/upload`, {
