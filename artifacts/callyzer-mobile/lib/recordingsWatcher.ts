@@ -93,11 +93,9 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
     return result;
   }
 
-  const [serverUrl, newCallersOnlyVal] = await Promise.all([
-    AsyncStorage.getItem(SERVER_URL_KEY),
-    AsyncStorage.getItem(NEW_CALLERS_ONLY_KEY),
-  ]);
-  const newCallersOnly = newCallersOnlyVal === null ? true : newCallersOnlyVal === "true";
+  const serverUrl = await AsyncStorage.getItem(SERVER_URL_KEY);
+  // Bulk scan always uploads all new files regardless of "new callers only" setting.
+  // That filter is only applied by callEndDetector (real-time post-call uploads).
 
   if (!serverUrl) {
     result.errors.push("لم يتم تحديد رابط الخادم");
@@ -150,9 +148,6 @@ export async function scanAndUploadNewRecordings(): Promise<ScanResult> {
       const uploadHeaders: Record<string, string> = {
         "X-Original-Filename": filename,
       };
-      if (newCallersOnly) {
-        uploadHeaders["X-New-Callers-Only"] = "true";
-      }
 
       const resp = await fetch(`${serverUrl.replace(/\/$/, "")}/api/analysis/upload`, {
         method: "POST",
