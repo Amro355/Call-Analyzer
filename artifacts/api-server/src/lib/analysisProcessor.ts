@@ -285,8 +285,9 @@ export async function processAnalysis(
 
     logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved");
 
-    // Always sync to Google Sheets — works with call_id, phone, or both
-    if (call_id || phone) {
+    // Always sync to Google Sheets after every completed analysis.
+    // Runs even when call_id and phone are both absent, as long as there is transcription.
+    if (call_id || phone || transcription) {
       try {
         const { appendAnalysisToSheet } = await import("./sheets.js");
         await appendAnalysisToSheet([{ call_id, phone, summary, sentiment, customer_evaluation, transcription }]);
