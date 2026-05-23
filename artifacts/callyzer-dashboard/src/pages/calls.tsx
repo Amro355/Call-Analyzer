@@ -101,8 +101,10 @@ function AnalysisModal({ call, onClose }: { call: CallRow; onClose: () => void }
       >
         <div className="flex items-center justify-between p-5 border-b border-border">
           <div>
-            <p className="font-semibold text-foreground">{call.caller_name || "غير معروف"}</p>
-            <p className="text-xs text-muted-foreground font-mono mt-0.5">{call.phone}</p>
+            {call.caller_name && (
+              <p className="font-semibold text-foreground">{call.caller_name}</p>
+            )}
+            <p className={`font-mono mt-0.5 ${call.caller_name ? "text-xs text-muted-foreground" : "font-semibold text-foreground"}`}>{call.phone}</p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
             <X size={18} className="text-muted-foreground" />
@@ -457,7 +459,6 @@ export default function CallsPage() {
               <thead>
                 <tr className="border-b border-border bg-muted/30">
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">المتصل</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">رقم الهاتف</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">النوع</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">المدة</th>
                   <th className="text-right px-4 py-3 font-medium text-muted-foreground">التحليل</th>
@@ -492,17 +493,29 @@ export default function CallsPage() {
                           onClick={() => setSelectedCall(call)}
                           className={`border-b border-border/60 hover:bg-muted/20 transition-colors cursor-pointer ${call.is_first_call ? "bg-accent/20" : ""}`}
                         >
-                          <td className="px-4 py-3 font-medium">
-                            <span className="flex items-center gap-2">
-                              {call.caller_name ?? "غير معروف"}
-                              {call.is_first_call === 1 && (
-                                <span className="text-[10px] bg-primary text-primary-foreground rounded-full px-1.5 py-0.5">
-                                  جديد
+                          <td className="px-4 py-3">
+                            <div className="flex flex-col gap-0.5">
+                              {call.caller_name ? (
+                                <span className="flex items-center gap-2 font-medium text-foreground">
+                                  {call.caller_name}
+                                  {call.is_first_call === 1 && (
+                                    <span className="text-[10px] bg-primary text-primary-foreground rounded-full px-1.5 py-0.5">
+                                      جديد
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="flex items-center gap-2">
+                                  {call.is_first_call === 1 && (
+                                    <span className="text-[10px] bg-primary text-primary-foreground rounded-full px-1.5 py-0.5">
+                                      جديد
+                                    </span>
+                                  )}
                                 </span>
                               )}
-                            </span>
+                              <span className="font-mono text-xs text-muted-foreground">{call.phone}</span>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground font-mono text-xs">{call.phone}</td>
                           <td className="px-4 py-3">
                             <span className={`text-xs font-medium px-2 py-1 rounded-full ${typeInfo.color}`}>
                               {typeInfo.label}
