@@ -25,6 +25,8 @@ import {
   HardDrive,
   Search,
   X,
+  Pencil,
+  Check,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
@@ -234,6 +236,39 @@ function FailedAnalysisCard({ item, onRetry, onAutoRetry, onDismiss }: {
 
 function AnalysisCard({ item, onDelete }: { item: AnalysisResult; onDelete: (item: AnalysisResult) => void }) {
   const [showTranscript, setShowTranscript] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameValue, setNameValue] = useState(item.caller_name ?? "");
+  const [displayName, setDisplayName] = useState(item.caller_name ?? "");
+  const [savingName, setSavingName] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  const handleEditName = () => {
+    setNameValue(displayName);
+    setEditingName(true);
+    setTimeout(() => nameInputRef.current?.focus(), 0);
+  };
+
+  const handleSaveName = async () => {
+    if (!item.phone) return;
+    const trimmed = nameValue.trim();
+    setSavingName(true);
+    try {
+      await fetch("/api/contacts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: item.phone, name: trimmed || null }),
+      });
+      setDisplayName(trimmed);
+    } finally {
+      setSavingName(false);
+      setEditingName(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") handleSaveName();
+    if (e.key === "Escape") setEditingName(false);
+  };
 
   return (
     <div className="bg-card border border-border rounded-xl p-5 space-y-4">
@@ -252,15 +287,50 @@ function AnalysisCard({ item, onDelete }: { item: AnalysisResult; onDelete: (ite
         </div>
         <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
           {item.phone && (
-            <Link
-              href={`/customer/${encodeURIComponent(item.phone)}`}
-              onClick={(e) => e.stopPropagation()}
-              className="text-xs bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary px-2 py-0.5 rounded-full flex items-center gap-1 transition-colors"
-              title="عرض صفحة العميل"
-            >
-              <Hash size={10} />
-              {item.caller_name ? `${item.caller_name} · ${item.phone}` : item.phone}
-            </Link>
+            <div className="flex items-center gap-1">
+              {editingName ? (
+                <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full flex items-center gap-1">
+                  <Hash size={10} />
+                  <input
+                    ref={nameInputRef}
+                    value={nameValue}
+                    onChange={(e) => setNameValue(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    onBlur={handleSaveName}
+                    placeholder={item.phone}
+                    className="bg-background border border-primary/40 rounded px-1 py-0 text-xs w-24 outline-none focus:border-primary"
+                    disabled={savingName}
+                  />
+                  <button
+                    onMouseDown={(e) => { e.preventDefault(); handleSaveName(); }}
+                    className="text-primary hover:text-primary/80 transition-colors"
+                    title="حفظ"
+                    disabled={savingName}
+                  >
+                    {savingName ? <Loader2 size={10} className="animate-spin" /> : <Check size={10} />}
+                  </button>
+                </span>
+              ) : (
+                <>
+                  <Link
+                    href={`/customer/${encodeURIComponent(item.phone)}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-xs bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary px-2 py-0.5 rounded-full flex items-center gap-1 transition-colors"
+                    title="عرض صفحة العميل"
+                  >
+                    <Hash size={10} />
+                    {displayName ? `${displayName} · ${item.phone}` : item.phone}
+                  </Link>
+                  <button
+                    onClick={handleEditName}
+                    className="text-muted-foreground hover:text-foreground transition-colors"
+                    title="تعديل الاسم"
+                  >
+                    <Pencil size={10} />
+                  </button>
+                </>
+              )}
+            </div>
           )}
           <SentimentBadge sentiment={item.sentiment} />
           <EvaluationBadge evaluation={item.customer_evaluation} />
