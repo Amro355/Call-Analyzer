@@ -570,6 +570,18 @@ export default function RecordingAnalysisPage() {
     },
   });
 
+  const deleteOrphanMutation = useMutation({
+    mutationFn: (objectPath: string) =>
+      fetch(`/api/analysis/audio/orphan?path=${encodeURIComponent(objectPath)}`, {
+        method: "DELETE",
+      }).then(async (r) => {
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "فشل الحذف");
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["storageFiles"] });
+    },
+  });
+
   return (
     <Layout title="تحليل التسجيلات">
       <div className="max-w-4xl mx-auto space-y-6">
@@ -818,21 +830,35 @@ export default function RecordingAnalysisPage() {
                   const name = f.objectPath.split("/").pop() ?? f.objectPath;
                   const audioUrl = `/api/analysis/audio/object?path=${encodeURIComponent(f.objectPath)}`;
                   const isAnalyzing = analyzeOrphanMutation.isPending && analyzeOrphanMutation.variables === f.objectPath;
+                  const isDeleting = deleteOrphanMutation.isPending && deleteOrphanMutation.variables === f.objectPath;
+                  const isBusy = isAnalyzing || isDeleting;
                   return (
                     <div key={f.objectPath} className="bg-muted/40 rounded-lg p-3 space-y-1.5">
                       <div className="flex items-center gap-2">
                         <p className="text-xs text-muted-foreground font-mono truncate flex-1">{name}</p>
                         <button
                           onClick={() => analyzeOrphanMutation.mutate(f.objectPath)}
-                          disabled={isAnalyzing}
+                          disabled={isBusy}
                           className={cn(
                             "flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors flex-shrink-0",
-                            isAnalyzing
+                            isBusy
                               ? "bg-muted text-muted-foreground cursor-not-allowed"
                               : "bg-primary text-white hover:bg-primary/90"
                           )}
                         >
                           {isAnalyzing ? (<><Loader2 size={11} className="animate-spin" />جارٍ التحليل</>) : (<><Sparkles size={11} />تحليل</>)}
+                        </button>
+                        <button
+                          onClick={() => deleteOrphanMutation.mutate(f.objectPath)}
+                          disabled={isBusy}
+                          className={cn(
+                            "flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors flex-shrink-0",
+                            isBusy
+                              ? "bg-muted text-muted-foreground cursor-not-allowed"
+                              : "bg-destructive text-white hover:bg-destructive/90"
+                          )}
+                        >
+                          {isDeleting ? (<><Loader2 size={11} className="animate-spin" />جارٍ الحذف</>) : (<><Trash2 size={11} />حذف</>)}
                         </button>
                       </div>
                       <audio controls className="w-full h-8" src={audioUrl} preload="none" />

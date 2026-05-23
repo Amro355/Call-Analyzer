@@ -1,7 +1,9 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { deleteOldAudio } from "./lib/audioStorage";
+import { deleteOldAudio, deleteAudio } from "./lib/audioStorage";
 import { recordCleanupRun } from "./lib/cleanupState";
+import { getDb } from "./lib/database";
+import { objectStorageClient } from "./lib/objectStorage";
 
 const rawPort = process.env["PORT"];
 
@@ -36,4 +38,27 @@ app.listen(port, (err) => {
 
   runAudioCleanup();
   setInterval(runAudioCleanup, CLEANUP_INTERVAL_MS);
+
+  async function deleteOrphanedAudioFiles() {
+    try {
+      const bucketId = process.env["DEFAULT_OBJECT_STORAGE_BUCKET_ID"] ?? "";
+      if (!bucketId) return;
+      const db = getDb();
+      const linkedPaths = new Set(
+        (db.prepare("SELECT audio_object_path FROM call_analysis WHERE audio_object_path IS NOT NULL").all() as { audio_object_path: string }[])
+          .map((r) => r.audio_object_path)
+      );
+      const bucket = objectStorageClient.bucket(bucketId);
+      const [gcsFiles] = await bucket.getFiles({ prefix: "callyzer-audio" });
+      const orphans = gcsFiles.filter((f) => !linkedPaths.has(f.name));
+      if (orphans.length === 0) { logger.info("No orphaned audio files found at startup"); return; }
+      logger.info({ count: orphans.length }, "Deleting orphaned audio files at startup");
+      await Promise.allSettled(orphans.map((f) => deleteAudio(f.name)));
+      logger.info({ count: orphans.length }, "Orphaned audio files deleted at startup");
+    } catch (err) {
+      logger.warn({ err }, "Startup orphan cleanup failed (non-critical)");
+    }
+  }
+
+  deleteOrphanedAudioFiles();
 });

@@ -449,6 +449,21 @@ router.get("/analysis/:id", (req: Request, res: Response): void => {
   });
 });
 
+// DELETE /api/analysis/audio/orphan?path=callyzer-audio/... — delete a single orphaned audio file
+router.delete("/analysis/audio/orphan", async (req: Request, res: Response): Promise<void> => {
+  const objectPath = typeof req.query["path"] === "string" ? req.query["path"] : "";
+  if (!objectPath || !objectPath.startsWith("callyzer-audio/")) {
+    res.status(400).json({ error: "مسار غير صالح" }); return;
+  }
+  const db = getDb();
+  const linked = db.prepare("SELECT id FROM call_analysis WHERE audio_object_path = ?").get(objectPath) as { id: number } | undefined;
+  if (linked) {
+    res.status(409).json({ error: "هذا الملف مرتبط بسجل تحليل ولا يمكن حذفه من هنا" }); return;
+  }
+  await deleteAudio(objectPath);
+  res.json({ deleted: true });
+});
+
 // GET /api/analysis/audio/storage-list — list all audio files in object storage
 router.get("/analysis/audio/storage-list", async (_req: Request, res: Response): Promise<void> => {
   try {
