@@ -285,17 +285,18 @@ export async function processAnalysis(
 
     logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved");
 
-    if (call_id) {
+    // Always sync to Google Sheets — works with call_id, phone, or both
+    if (call_id || phone) {
       try {
         const { appendAnalysisToSheet } = await import("./sheets.js");
-        await appendAnalysisToSheet([{ call_id, summary, sentiment, customer_evaluation, transcription }]);
+        await appendAnalysisToSheet([{ call_id, phone, summary, sentiment, customer_evaluation, transcription }]);
       } catch { }
     }
 
-    if (call_id && customer_evaluation) {
+    if (customer_evaluation) {
       try {
         const { updateLeadEvaluation } = await import("./sheets.js");
-        const effectivePhone = phone ?? (db.prepare("SELECT phone FROM calls WHERE call_id = ?").get(call_id) as { phone: string } | undefined)?.phone ?? null;
+        const effectivePhone = phone ?? (call_id ? (db.prepare("SELECT phone FROM calls WHERE call_id = ?").get(call_id) as { phone: string } | undefined)?.phone : null) ?? null;
         if (effectivePhone) await updateLeadEvaluation(effectivePhone, customer_evaluation);
       } catch { }
     }

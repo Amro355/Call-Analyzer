@@ -22,6 +22,8 @@ import {
   XCircle,
   Trash2,
   HardDrive,
+  Search,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
@@ -345,6 +347,7 @@ export default function RecordingAnalysisPage() {
   const [uploadedPendingId, setUploadedPendingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [phoneFilter, setPhoneFilter] = useState("");
 
   useEffect(() => {
     clearNewlyCompleted();
@@ -598,6 +601,28 @@ export default function RecordingAnalysisPage() {
             )}
           </div>
 
+          {analyses.length > 0 && (
+            <div className="relative mb-4">
+              <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={phoneFilter}
+                onChange={(e) => setPhoneFilter(e.target.value)}
+                placeholder="ابحث برقم العميل..."
+                className="w-full bg-background border border-border rounded-lg pr-9 pl-8 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                dir="ltr"
+              />
+              {phoneFilter && (
+                <button
+                  onClick={() => setPhoneFilter("")}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
+
           {isLoading ? (
             <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
               <Loader2 size={18} className="animate-spin" />
@@ -609,16 +634,27 @@ export default function RecordingAnalysisPage() {
               <p className="text-muted-foreground text-sm">لا توجد تحليلات بعد</p>
               <p className="text-muted-foreground/60 text-xs mt-1">ارفع تسجيلاً للبدء</p>
             </div>
-          ) : (
-            <div className="space-y-3">
-              {analyses.map((item) => {
-                const status = item.status ?? "done";
-                if (status === "pending") return <PendingAnalysisCard key={item.id} item={item} />;
-                if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} onAutoRetry={handleAutoRetry} onDismiss={handleDismiss} />;
-                return <AnalysisCard key={item.id} item={item} onDelete={handleDelete} />;
-              })}
-            </div>
-          )}
+          ) : (() => {
+            const filtered = phoneFilter.trim()
+              ? analyses.filter((a) => a.phone?.includes(phoneFilter.trim()) || a.filename?.includes(phoneFilter.trim()))
+              : analyses;
+            if (filtered.length === 0) return (
+              <div className="bg-card border border-border rounded-xl p-8 text-center">
+                <Search size={28} className="text-muted-foreground/30 mx-auto mb-2" />
+                <p className="text-muted-foreground text-sm">لا توجد نتائج للرقم "{phoneFilter}"</p>
+              </div>
+            );
+            return (
+              <div className="space-y-3">
+                {filtered.map((item) => {
+                  const status = item.status ?? "done";
+                  if (status === "pending") return <PendingAnalysisCard key={item.id} item={item} />;
+                  if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} onAutoRetry={handleAutoRetry} onDismiss={handleDismiss} />;
+                  return <AnalysisCard key={item.id} item={item} onDelete={handleDelete} />;
+                })}
+              </div>
+            );
+          })()}
         </div>
 
         <div className="bg-card border border-border rounded-xl p-5 space-y-4">

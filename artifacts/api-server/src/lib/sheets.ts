@@ -38,7 +38,8 @@ type SheetRow = {
 };
 
 type AnalysisSheetRow = {
-  call_id: string;
+  call_id?: string | null;
+  phone?: string | null;
   summary: string | null;
   sentiment: string | null;
   customer_evaluation: string | null;
@@ -226,16 +227,55 @@ export async function appendAnalysisToSheet(rows: AnalysisSheetRow[]): Promise<v
     const sheetId = await ensureSpreadsheet(call);
     await ensureAnalysisSheet(call, sheetId);
 
-    await valuesAppend(call, sheetId, "تحليل المكالمات!A:E", rows.map((r) => [
-      r.call_id,
-      r.summary ?? "",
-      r.sentiment ?? "",
-      r.customer_evaluation ? (EVAL_MAP[r.customer_evaluation] ?? r.customer_evaluation) : "",
-      r.transcription ?? "",
-    ]));
+    // Read existing data for upsert (match by call_id col A, or phone col F)
+    const existing = await valuesGet(call, sheetId, "تحليل المكالمات!A:F");
+    const existingRows = existing.values ?? [];
+
+    const meta = await sheetsGet(call, sheetId);
+    const analysisSheet = meta.sheets?.find((s) => s.properties?.title === "تحليل المكالمات");
+    const sheetGid = analysisSheet?.properties?.sheetId ?? 0;
+
+    const updateRequests: unknown[] = [];
+    const toAppend: string[][] = [];
+
+    for (const r of rows) {
+      const evalLabel = r.customer_evaluation ? (EVAL_MAP[r.customer_evaluation] ?? r.customer_evaluation) : "";
+      const newRow = [r.call_id ?? "", r.summary ?? "", r.sentiment ?? "", evalLabel, r.transcription ?? "", r.phone ?? ""];
+
+      // Look for existing row: match call_id (col A) first, then phone (col F)
+      let matchIdx = -1;
+      if (r.call_id) {
+        matchIdx = existingRows.findIndex((row, i) => i > 0 && row[0] === r.call_id);
+      }
+      if (matchIdx === -1 && r.phone) {
+        matchIdx = existingRows.findIndex((row, i) => i > 0 && row[5] === r.phone);
+      }
+
+      if (matchIdx > 0) {
+        // Update existing row in-place
+        updateRequests.push({
+          updateCells: {
+            range: { sheetId: sheetGid, startRowIndex: matchIdx, endRowIndex: matchIdx + 1, startColumnIndex: 0, endColumnIndex: 6 },
+            rows: [{ values: newRow.map((v) => ({ userEnteredValue: { stringValue: v } })) }],
+            fields: "userEnteredValue",
+          },
+        });
+      } else {
+        toAppend.push(newRow);
+      }
+    }
+
+    if (updateRequests.length > 0) {
+      await batchUpdate(call, sheetId, updateRequests);
+      logger.info({ updated: updateRequests.length }, "Updated existing analysis rows in Sheets");
+    }
+    if (toAppend.length > 0) {
+      await valuesAppend(call, sheetId, "تحليل المكالمات!A:F", toAppend);
+      logger.info({ appended: toAppend.length }, "Appended new analysis rows to Sheets");
+    }
 
     await updateCallsSheetAnalysis(call, sheetId, rows);
-    logger.info({ count: rows.length }, "Appended analysis to Sheets");
+    logger.info({ count: rows.length }, "appendAnalysisToSheet done");
   } catch (err) {
     logger.warn({ err }, "appendAnalysisToSheet failed (non-critical)");
   }
@@ -292,7 +332,14 @@ async function ensureAnalysisSheet(call: SheetsCaller, sheetId: string): Promise
     const exists = meta.sheets?.some((s) => s.properties?.title === "تحليل المكالمات");
     if (!exists) {
       await batchUpdate(call, sheetId, [{ addSheet: { properties: { title: "تحليل المكالمات" } } }]);
-      await valuesUpdate(call, sheetId, "تحليل المكالمات!A1", [["رقم المكالمة", "الملخص", "المشاعر", "تقييم العميل", "النص المفرَّغ"]]);
+      await valuesUpdate(call, sheetId, "تحليل المكالمات!A1", [["رقم المكالمة", "الملخص", "المشاعر", "تقييم العميل", "النص المفرَّغ", "رقم الهاتف"]]);
+      return;
+    }
+    // Migrate: add "رقم الهاتف" column F if missing
+    const headers = await valuesGet(call, sheetId, "تحليل المكالمات!A1:F1");
+    const row = headers.values?.[0] ?? [];
+    if (!row.includes("رقم الهاتف")) {
+      await valuesUpdate(call, sheetId, "تحليل المكالمات!F1", [["رقم الهاتف"]]);
     }
   } catch { /* ignore */ }
 }

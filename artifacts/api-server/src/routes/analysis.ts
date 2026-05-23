@@ -25,6 +25,25 @@ const upload = multer({
   },
 });
 
+/**
+ * Extract customer phone from Cube ACR / standard recording filenames.
+ * Handles:  phone_20260522-184323_0550231107.m4a
+ *           phone_20260522-184323_0550231107_1779522220166.m4a
+ * Returns the segment that looks like a phone number (7-15 digits, optionally +prefix).
+ */
+function extractPhoneFromFilename(filename: string): string | null {
+  const base = filename.replace(/\.[^.]+$/, ""); // strip extension
+  // Cube ACR specific: phone_DATE-TIME_PHONE or phone_DATE-TIME_PHONE_CALLID
+  const cubeMatch = base.match(/^phone_\d{8}-\d{6}_(\+?\d{7,15})/);
+  if (cubeMatch) return cubeMatch[1];
+  // Generic: split by separators and find a phone-like segment
+  const parts = base.split(/[_\-\s]+/);
+  for (const p of parts) {
+    if (/^\+?\d{9,15}$/.test(p)) return p;
+  }
+  return null;
+}
+
 type AnalysisRow = {
   id: number;
   phone: string | null;
@@ -53,9 +72,12 @@ router.post(
       return;
     }
 
-    const phone = typeof req.body.phone === "string" ? req.body.phone : null;
+    const manualPhone = typeof req.body.phone === "string" && req.body.phone.trim() ? req.body.phone.trim() : null;
     const call_id = typeof req.body.call_id === "string" ? req.body.call_id : null;
     const filename = req.file.originalname;
+    // Auto-extract from filename if not provided manually
+    // Handles: phone_YYYYMMDD-HHMMSS_0550231107.m4a  and  phone_YYYYMMDD-HHMMSS_0550231107_CALLID.m4a
+    const phone = manualPhone ?? extractPhoneFromFilename(filename);
     const buffer = req.file.buffer;
     const newCallersOnly = req.headers["x-new-callers-only"] === "true";
 
