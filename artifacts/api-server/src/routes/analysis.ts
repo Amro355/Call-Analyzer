@@ -204,6 +204,17 @@ router.post(
   },
 );
 
+// DELETE /api/analysis/all — delete every analysis row + their stored audio
+router.delete("/analysis/all", async (req: Request, res: Response): Promise<void> => {
+  const db = getDb();
+  const rows = db.prepare("SELECT id, audio_object_path FROM call_analysis").all() as { id: number; audio_object_path: string | null }[];
+  db.prepare("DELETE FROM call_analysis").run();
+  await Promise.allSettled(
+    rows.filter((r) => r.audio_object_path).map((r) => deleteAudio(r.audio_object_path!))
+  );
+  res.json({ deleted: rows.length });
+});
+
 // DELETE /api/analysis/:id — dismiss/delete a failed (or any) analysis row
 router.delete("/analysis/:id", (req: Request, res: Response): void => {
   const db = getDb();

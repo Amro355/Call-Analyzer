@@ -223,7 +223,7 @@ function FailedAnalysisCard({ item, onRetry, onAutoRetry, onDismiss }: {
   );
 }
 
-function AnalysisCard({ item }: { item: AnalysisResult }) {
+function AnalysisCard({ item, onDelete }: { item: AnalysisResult; onDelete: (item: AnalysisResult) => void }) {
   const [showTranscript, setShowTranscript] = useState(false);
 
   return (
@@ -250,6 +250,13 @@ function AnalysisCard({ item }: { item: AnalysisResult }) {
           )}
           <SentimentBadge sentiment={item.sentiment} />
           <EvaluationBadge evaluation={item.customer_evaluation} />
+          <button
+            onClick={() => onDelete(item)}
+            className="p-1.5 rounded-lg text-muted-foreground hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400 transition-colors"
+            title="حذف"
+          >
+            <Trash2 size={14} />
+          </button>
         </div>
       </div>
 
@@ -411,6 +418,18 @@ export default function RecordingAnalysisPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["analyses"] }),
   });
 
+  const deleteAllMutation = useMutation({
+    mutationFn: () =>
+      fetch("/api/analysis/all", { method: "DELETE" }).then(async (r) => {
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "فشل الحذف");
+        return r.json() as Promise<{ deleted: number }>;
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["analyses"] });
+      qc.invalidateQueries({ queryKey: ["storageFiles"] });
+    },
+  });
+
   const handleRetry = useCallback((item: AnalysisResult, file: File) => {
     retryMutation.mutate({ item, file });
   }, [retryMutation]);
@@ -422,6 +441,16 @@ export default function RecordingAnalysisPage() {
   const handleDismiss = useCallback((item: AnalysisResult) => {
     dismissMutation.mutate(item);
   }, [dismissMutation]);
+
+  const handleDelete = useCallback((item: AnalysisResult) => {
+    dismissMutation.mutate(item);
+  }, [dismissMutation]);
+
+  const handleDeleteAll = useCallback(() => {
+    if (window.confirm(`حذف جميع التحليلات (${analyses.length})؟`)) {
+      deleteAllMutation.mutate();
+    }
+  }, [deleteAllMutation, analyses.length]);
 
   // Auto-analyze immediately on file selection — no separate button press needed.
   const handleFile = useCallback((file: File) => {
@@ -549,13 +578,25 @@ export default function RecordingAnalysisPage() {
         </div>
 
         <div>
-          <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-            <Clock size={14} />
-            سجل التحليلات
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <Clock size={14} />
+              سجل التحليلات
+              {analyses.length > 0 && (
+                <span className="bg-primary/10 text-primary text-xs px-2 py-0.5 rounded-full">{analyses.length}</span>
+              )}
+            </h3>
             {analyses.length > 0 && (
-              <span className="bg-primary/10 text-primary text-xs px-2 py-0.5 rounded-full">{analyses.length}</span>
+              <button
+                onClick={handleDeleteAll}
+                disabled={deleteAllMutation.isPending}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/40 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50"
+              >
+                {deleteAllMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                حذف الكل
+              </button>
             )}
-          </h3>
+          </div>
 
           {isLoading ? (
             <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
@@ -574,7 +615,7 @@ export default function RecordingAnalysisPage() {
                 const status = item.status ?? "done";
                 if (status === "pending") return <PendingAnalysisCard key={item.id} item={item} />;
                 if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} onAutoRetry={handleAutoRetry} onDismiss={handleDismiss} />;
-                return <AnalysisCard key={item.id} item={item} />;
+                return <AnalysisCard key={item.id} item={item} onDelete={handleDelete} />;
               })}
             </div>
           )}
