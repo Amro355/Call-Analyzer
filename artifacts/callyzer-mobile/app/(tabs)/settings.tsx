@@ -968,12 +968,27 @@ export default function SettingsScreen() {
 
         {scanning && scanProgress ? (
           <View style={{ marginTop: 8 }}>
-            <Text style={[s.syncMsg, { color: colors.primary }]}>
-              جارٍ تحليل ملف {scanProgress.current} من {scanProgress.total}...
-            </Text>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={[s.syncMsg, { color: colors.primary, flex: 1 }]}>
+                جارٍ تحليل ملف {scanProgress.current} من {scanProgress.total}...
+              </Text>
+              <Text style={{ fontSize: 11, color: colors.primary, fontWeight: "600", marginLeft: 6 }}>
+                {Math.round((scanProgress.current / scanProgress.total) * 100)}%
+              </Text>
+            </View>
             <Text style={[s.cardSub, { fontSize: 11, marginTop: 2 }]} numberOfLines={1}>
               {scanProgress.filename}
             </Text>
+            <View style={{ height: 6, backgroundColor: "#e2e8f0", borderRadius: 3, marginTop: 6, overflow: "hidden" }}>
+              <View
+                style={{
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: colors.primary,
+                  width: `${Math.round((scanProgress.current / scanProgress.total) * 100)}%` as any,
+                }}
+              />
+            </View>
           </View>
         ) : scanMsg !== "" ? (
           <Text style={[s.syncMsg, scanMsg.includes("✓") ? { color: "#16a34a" } : {}]}>
