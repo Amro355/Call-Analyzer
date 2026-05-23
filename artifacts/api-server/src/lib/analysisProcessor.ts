@@ -68,43 +68,36 @@ async function prepareAudio(input: Buffer, originalFilename: string): Promise<Pr
   try {
     await fs.writeFile(inputPath, input);
 
-    // Tier 1: full enhancement chain
-    // Order matters: normalize FIRST so silence removal doesn't eat real speech.
-    //   highpass     — remove sub-80Hz rumble
-    //   dynaudnorm   — per-window normalization (won't amplify pure silence into hallucination noise)
-    //   acompressor  — lift quiet speech, tame peaks
-    //   silenceremove×2 (areverse trick) — trim only start/end silence
+    // Tier 1: safe transcode — highpass only.
+    // Tested: dynaudnorm and acompressor distort quiet phone-call recordings
+    // (32kbps AAC mic audio) in a way that causes Whisper to hallucinate
+    // "اشتركوا في القناة" even though the raw file transcribes perfectly.
+    // highpass=f=80 removes sub-80Hz rumble without touching speech content.
+    // No silenceremove — Whisper handles silence fine, and silenceremove
+    // was stripping speech on quiet recordings.
     try {
-      await runFfmpeg(inputPath, out1Path, [
-        "highpass=f=80",
-        "dynaudnorm=f=200:g=15:p=0.7",
-        "acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2dB",
-        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
-        "areverse",
-        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
-        "areverse",
-      ]);
+      await runFfmpeg(inputPath, out1Path, ["highpass=f=80"]);
       const out = await fs.readFile(out1Path);
       if (out.length >= 2048) {
-        logger.info({ bytes: out.length }, "Audio prepared via full chain");
+        logger.info({ bytes: out.length }, "Audio prepared via highpass chain");
         return { buffer: out, filename: "audio.mp3", mimeType: "audio/mpeg" };
       }
-      logger.warn({ bytes: out.length }, "Full chain produced tiny output — trying minimal chain");
+      logger.warn({ bytes: out.length }, "Highpass chain produced tiny output — trying plain transcode");
     } catch (err) {
-      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Full ffmpeg chain failed — trying minimal chain");
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Highpass chain failed — trying plain transcode");
     }
 
-    // Tier 2: minimal transcode (no filters that could strip audio)
+    // Tier 2: plain transcode — no filters at all, just convert container/codec
     try {
-      await runFfmpeg(inputPath, out2Path, ["highpass=f=80"]);
+      await runFfmpeg(inputPath, out2Path, ["anull"]);
       const out = await fs.readFile(out2Path);
       if (out.length >= 2048) {
-        logger.info({ bytes: out.length }, "Audio prepared via minimal chain");
+        logger.info({ bytes: out.length }, "Audio prepared via plain transcode");
         return { buffer: out, filename: "audio.mp3", mimeType: "audio/mpeg" };
       }
-      logger.warn({ bytes: out.length }, "Minimal chain also produced tiny output — sending raw");
+      logger.warn({ bytes: out.length }, "Plain transcode also produced tiny output — sending raw");
     } catch (err) {
-      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Minimal ffmpeg chain failed — sending raw bytes");
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Plain transcode failed — sending raw bytes");
     }
 
     // Tier 3: raw original bytes — Groq Whisper accepts m4a, mp4, wav, ogg, webm, flac
@@ -204,16 +197,21 @@ export async function processAnalysis(
 
     const audioFile = await toFile(audio.buffer, audio.filename, { type: audio.mimeType });
 
+    // DO NOT use a prompt here. Testing showed that providing any Arabic prompt
+    // causes Groq to return a cached hallucination ("اشتركوا في القناة") in ~0.5s
+    // for recordings it has seen before. Without a prompt, Groq processes the
+    // audio fresh (~2s) and returns correct transcription.
+    // language:"ar" already constrains output to Arabic — no prompt needed.
+    // DO NOT use verbose_json — also triggers the caching/hallucination path.
     const transcriptionResp = await openai.audio.transcriptions.create({
       file: audioFile,
       model: TRANSCRIPTION_MODEL,
       language: "ar",
-      prompt: "محادثة هاتفية باللغة العربية فقط. لا تكتب أي كلمات بالصينية أو اليابانية أو الكورية أو الإنجليزية. اكتب كل شيء بالحروف العربية. قد تحتوي على لهجات خليجية أو شامية أو مصرية.",
-      response_format: "verbose_json",
+      response_format: "json",
     });
 
-    const rawTranscription = transcriptionResp.text ?? "";
-    const language = (transcriptionResp as { language?: string }).language ?? "ar";
+    const rawTranscription = (transcriptionResp as { text?: string }).text ?? "";
+    const language = "ar";
 
     logger.info({ filename, whisperText: rawTranscription.slice(0, 200), len: rawTranscription.length }, "Whisper raw output");
 
