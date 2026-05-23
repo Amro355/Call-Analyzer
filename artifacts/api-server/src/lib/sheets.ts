@@ -16,6 +16,7 @@ const CALLS_HEADERS = [
 
 const CONTACTS_HEADERS = [
   "الرقم", "الاسم", "عدد المكالمات", "أول اتصال", "آخر اتصال", "الوسوم", "ملاحظات", "تم الاتصال",
+  "المشاعر", "تقييم العميل", "ملخص التحليل",
 ];
 
 const NEW_CUSTOMERS_HEADERS = [
@@ -351,6 +352,24 @@ async function ensureContactsSheet(call: SheetsCaller, sheetId: string): Promise
     if (!exists) {
       await batchUpdate(call, sheetId, [{ addSheet: { properties: { title: "جهات الاتصال" } } }]);
       await valuesUpdate(call, sheetId, "جهات الاتصال!A1", [CONTACTS_HEADERS]);
+    } else {
+      // Migrate: ensure analysis columns (I, J, K) exist
+      const resp = await valuesGet(call, sheetId, "جهات الاتصال!1:1");
+      const existing: string[] = (resp.values?.[0] ?? []);
+      const missingAnalysis = CONTACTS_HEADERS.slice(8).filter((h, i) => existing[8 + i] !== h);
+      if (missingAnalysis.length > 0) {
+        const sheetMeta = await sheetsGet(call, sheetId);
+        const contactsSheet = sheetMeta.sheets?.find((s) => s.properties?.title === "جهات الاتصال");
+        const gid = contactsSheet?.properties?.sheetId ?? 0;
+        await batchUpdate(call, sheetId, CONTACTS_HEADERS.slice(8).map((h, i) => ({
+          updateCells: {
+            range: { sheetId: gid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 8 + i, endColumnIndex: 9 + i },
+            rows: [{ values: [{ userEnteredValue: { stringValue: h } }] }],
+            fields: "userEnteredValue",
+          },
+        })));
+        logger.info({ migrated: missingAnalysis }, "Migrated جهات الاتصال sheet with analysis columns");
+      }
     }
   } catch { /* ignore */ }
 }
@@ -489,6 +508,9 @@ type ContactRow = {
   tags: string | null;
   notes: string | null;
   callback_done: number;
+  sentiment: string | null;
+  customer_evaluation: string | null;
+  ai_summary: string | null;
 };
 
 export async function exportAllCallsToSheet(): Promise<{
@@ -521,8 +543,17 @@ export async function exportAllCallsToSheet(): Promise<{
   ).all() as SheetRow[];
 
   const contacts = db.prepare(
-    `SELECT phone, name, call_count, first_seen, last_seen, tags, notes, callback_done
-     FROM contacts ORDER BY last_seen DESC`,
+    `SELECT c.phone, c.name, c.call_count, c.first_seen, c.last_seen, c.tags, c.notes, c.callback_done,
+            ca.sentiment, ca.customer_evaluation, ca.summary as ai_summary
+     FROM contacts c
+     LEFT JOIN call_analysis ca ON ca.id = (
+       SELECT id FROM call_analysis
+       WHERE status = 'done'
+         AND (phone = c.phone
+              OR call_id IN (SELECT call_id FROM calls WHERE phone = c.phone AND call_id IS NOT NULL))
+       ORDER BY id DESC LIMIT 1
+     )
+     ORDER BY c.last_seen DESC`,
   ).all() as ContactRow[];
 
   const newCustomers = db.prepare(
@@ -532,6 +563,19 @@ export async function exportAllCallsToSheet(): Promise<{
      FROM calls c LEFT JOIN call_analysis ca ON ca.call_id = c.call_id
      WHERE c.is_first_call = 1 ORDER BY c.timestamp DESC`,
   ).all() as SheetRow[];
+
+  type AnalysisExportRow = {
+    call_id: string | null;
+    phone: string | null;
+    summary: string | null;
+    sentiment: string | null;
+    customer_evaluation: string | null;
+    transcription: string | null;
+  };
+  const allAnalyses = db.prepare(
+    `SELECT call_id, phone, summary, sentiment, customer_evaluation, transcription
+     FROM call_analysis WHERE status = 'done' ORDER BY id DESC`,
+  ).all() as AnalysisExportRow[];
 
   let call: SheetsCaller;
   try {
@@ -551,6 +595,8 @@ export async function exportAllCallsToSheet(): Promise<{
       ensureContactsSpreadsheet(call),
       ensureNewCustomersSpreadsheet(call),
     ]);
+    // Ensure analysis sheet exists (with migration for phone column)
+    await ensureAnalysisSheet(call, callsSheetId);
   } catch (err) {
     logger.error({ err }, "Failed to ensure spreadsheets");
     return fail("فشل الوصول إلى جداول البيانات. تحقق من صلاحيات الحساب.");
@@ -570,9 +616,12 @@ export async function exportAllCallsToSheet(): Promise<{
         c.first_seen ?? "", c.last_seen ?? "",
         c.tags ?? "", c.notes ?? "",
         c.callback_done ? "نعم" : "لا",
+        c.sentiment ?? "",
+        c.customer_evaluation ? (EVAL_MAP[c.customer_evaluation] ?? c.customer_evaluation) : "",
+        c.ai_summary ?? "",
       ]),
     ];
-    await valuesClear(call, contactsSheetId_, "جهات الاتصال!A:H");
+    await valuesClear(call, contactsSheetId_, "جهات الاتصال!A:K");
     await valuesUpdate(call, contactsSheetId_, "جهات الاتصال!A1", contactValues);
 
     // ── العملاء الجدد ────────────────────────────────────────────────────
@@ -589,6 +638,23 @@ export async function exportAllCallsToSheet(): Promise<{
     await valuesClear(call, newCustSheetId, "العملاء الجدد!A:J");
     await valuesUpdate(call, newCustSheetId, "العملاء الجدد!A1", newCustValues);
 
+    // ── تحليل المكالمات (كامل) ────────────────────────────────────────
+    if (allAnalyses.length > 0) {
+      const analysisValues = [
+        ["رقم المكالمة", "الملخص", "المشاعر", "تقييم العميل", "النص المفرَّغ", "رقم الهاتف"],
+        ...allAnalyses.map((a) => [
+          a.call_id ?? "",
+          a.summary ?? "",
+          a.sentiment ?? "",
+          a.customer_evaluation ? (EVAL_MAP[a.customer_evaluation] ?? a.customer_evaluation) : "",
+          a.transcription ?? "",
+          a.phone ?? "",
+        ]),
+      ];
+      await valuesClear(call, callsSheetId, "تحليل المكالمات!A:F");
+      await valuesUpdate(call, callsSheetId, "تحليل المكالمات!A1", analysisValues);
+    }
+
   } catch (err) {
     logger.error({ err }, "Failed to write rows to spreadsheets");
     return fail("فشلت عملية الكتابة إلى جداول البيانات. حاول مجدداً.");
@@ -597,7 +663,7 @@ export async function exportAllCallsToSheet(): Promise<{
   const toUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${id}`;
 
   logger.info(
-    { calls: calls.length, contacts: contacts.length, newCustomers: newCustomers.length },
+    { calls: calls.length, contacts: contacts.length, newCustomers: newCustomers.length, analyses: allAnalyses.length },
     "Full export to 3 separate Sheets complete",
   );
 
@@ -607,6 +673,6 @@ export async function exportAllCallsToSheet(): Promise<{
     contactsUrl: toUrl(contactsSheetId_),
     callsUrl: toUrl(callsSheetId),
     newCustomersUrl: toUrl(newCustSheetId),
-    message: `تم التصدير: ${calls.length} مكالمة · ${contacts.length} جهة اتصال · ${newCustomers.length} عميل جديد`,
+    message: `تم التصدير: ${calls.length} مكالمة · ${contacts.length} جهة اتصال · ${newCustomers.length} عميل جديد · ${allAnalyses.length} تحليل`,
   };
 }
