@@ -81,6 +81,11 @@ async function persistUploadedSet(set: Set<string>): Promise<void> {
 
 export type ScanProgressCallback = (current: number, total: number, filename: string) => void;
 
+export type ScanOptions = {
+  waitForAnalysis?: boolean;
+  onProgress?: ScanProgressCallback;
+};
+
 const POLL_INTERVAL_MS = 5000;
 const POLL_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
 
@@ -104,8 +109,16 @@ async function pollUntilDone(serverUrl: string, pendingId: number): Promise<"don
 }
 
 export async function scanAndUploadNewRecordings(
-  onProgress?: ScanProgressCallback,
+  optionsOrCallback?: ScanOptions | ScanProgressCallback,
 ): Promise<ScanResult> {
+  // Support legacy (callback-only) callers and new options object
+  let options: ScanOptions = {};
+  if (typeof optionsOrCallback === "function") {
+    options = { onProgress: optionsOrCallback, waitForAnalysis: true };
+  } else if (optionsOrCallback) {
+    options = optionsOrCallback;
+  }
+  const { onProgress, waitForAnalysis = true } = options;
   const result: ScanResult = { scanned: 0, uploaded: 0, failed: 0, errors: [] };
 
   if (Platform.OS !== "android") {
@@ -200,13 +213,14 @@ export async function scanAndUploadNewRecordings(
       uploaded.add(fileUri);
       result.uploaded += 1;
 
-      // Poll until this file's analysis is done/failed before uploading the next one
-      if (respData.pending_id != null) {
+      // In foreground mode, poll until this file's analysis finishes before the next.
+      // In background mode (waitForAnalysis=false), skip polling so the task
+      // completes quickly before Android's background execution limit.
+      if (waitForAnalysis && respData.pending_id != null) {
         const pollResult = await pollUntilDone(serverUrl, respData.pending_id);
         if (pollResult === "failed") {
           result.errors.push(`${filename}: فشل التحليل`);
         }
-        // timeout is treated as continuing (don't block forever)
       }
     } catch (e) {
       result.failed += 1;

@@ -20,10 +20,12 @@ if (IS_NATIVE) {
         return BackgroundFetch.BackgroundFetchResult.NoData;
       }
       await syncCallLog();
-      // Also auto-scan recordings folder if enabled
+      // Also auto-scan recordings folder if enabled.
+      // Use waitForAnalysis:false so uploads finish quickly within Android's
+      // background execution window (analysis continues server-side).
       if (await isAutoscanEnabled()) {
         try {
-          await scanAndUploadNewRecordings();
+          await scanAndUploadNewRecordings({ waitForAnalysis: false });
         } catch {
           // ignore — recording scan failures shouldn't fail the whole sync
         }

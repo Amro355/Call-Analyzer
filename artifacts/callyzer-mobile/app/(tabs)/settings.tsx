@@ -190,14 +190,23 @@ export default function SettingsScreen() {
       if (uri) {
         setFolderUri(uri);
         setScanMsg("✓ تم اختيار المجلد — جارٍ الفحص الأول...");
-        // Enable autoscan automatically (user clearly wants automatic uploads)
+        // Enable autoscan + background sync automatically so uploads continue
+        // even when the app is backgrounded or the phone is idle.
         await setAutoscanEnabled(true);
         setAutoscan(true);
+        if (!bgEnabled) {
+          try {
+            await registerBackgroundSync(syncInterval);
+            setBgEnabled(true);
+          } catch {
+            // non-fatal — foreground uploads still work
+          }
+        }
         // Kick off immediate scan so the user sees uploads right away
         try {
           const result = await scanAndUploadNewRecordings();
           setLastScanResult(result);
-          setScanMsg(`✓ تم رفع ${result.uploaded} من أصل ${result.scanned} ملف — الفحص التلقائي مفعّل`);
+          setScanMsg(`✓ تم رفع ${result.uploaded} من أصل ${result.scanned} ملف — الرفع التلقائي في الخلفية مفعّل`);
         } catch (e: unknown) {
           setScanMsg(`✓ تم اختيار المجلد — لكن الفحص الأول فشل: ${String(e)}`);
         }
