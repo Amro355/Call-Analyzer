@@ -573,6 +573,83 @@ export default function RecordingAnalysisPage() {
   return (
     <Layout title="تحليل التسجيلات">
       <div className="max-w-4xl mx-auto space-y-6">
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <Clock size={14} />
+              سجل التحليلات
+              {analyses.length > 0 && (
+                <span className="bg-primary/10 text-primary text-xs px-2 py-0.5 rounded-full">{analyses.length}</span>
+              )}
+            </h3>
+            {analyses.length > 0 && (
+              <button
+                onClick={handleDeleteAll}
+                disabled={deleteAllMutation.isPending}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/40 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50"
+              >
+                {deleteAllMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                حذف الكل
+              </button>
+            )}
+          </div>
+
+          {analyses.length > 0 && (
+            <div className="relative mb-4">
+              <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={phoneFilter}
+                onChange={(e) => setPhoneFilter(e.target.value)}
+                placeholder="ابحث برقم العميل..."
+                className="w-full bg-background border border-border rounded-lg pr-9 pl-8 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                dir="ltr"
+              />
+              {phoneFilter && (
+                <button
+                  onClick={() => setPhoneFilter("")}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
+              <Loader2 size={18} className="animate-spin" />
+              جارٍ التحميل...
+            </div>
+          ) : analyses.length === 0 ? (
+            <div className="bg-card border border-border rounded-xl p-10 text-center">
+              <Mic size={36} className="text-muted-foreground/30 mx-auto mb-3" />
+              <p className="text-muted-foreground text-sm">لا توجد تحليلات بعد</p>
+              <p className="text-muted-foreground/60 text-xs mt-1">ارفع تسجيلاً للبدء</p>
+            </div>
+          ) : (() => {
+            const filtered = phoneFilter.trim()
+              ? analyses.filter((a) => a.phone?.includes(phoneFilter.trim()) || a.filename?.includes(phoneFilter.trim()) || a.caller_name?.includes(phoneFilter.trim()))
+              : analyses;
+            if (filtered.length === 0) return (
+              <div className="bg-card border border-border rounded-xl p-8 text-center">
+                <Search size={28} className="text-muted-foreground/30 mx-auto mb-2" />
+                <p className="text-muted-foreground text-sm">لا توجد نتائج للرقم "{phoneFilter}"</p>
+              </div>
+            );
+            return (
+              <div className="space-y-3">
+                {filtered.map((item) => {
+                  const status = item.status ?? "done";
+                  if (status === "pending") return <PendingAnalysisCard key={item.id} item={item} />;
+                  if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} onAutoRetry={handleAutoRetry} onDismiss={handleDismiss} />;
+                  return <AnalysisCard key={item.id} item={item} onDelete={handleDelete} />;
+                })}
+              </div>
+            );
+          })()}
+        </div>
+
         <div className="bg-card border border-border rounded-xl p-6">
           <div className="flex items-center gap-3 mb-5">
             <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
@@ -659,83 +736,6 @@ export default function RecordingAnalysisPage() {
               </div>
             );
             return null;
-          })()}
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Clock size={14} />
-              سجل التحليلات
-              {analyses.length > 0 && (
-                <span className="bg-primary/10 text-primary text-xs px-2 py-0.5 rounded-full">{analyses.length}</span>
-              )}
-            </h3>
-            {analyses.length > 0 && (
-              <button
-                onClick={handleDeleteAll}
-                disabled={deleteAllMutation.isPending}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/40 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50"
-              >
-                {deleteAllMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
-                حذف الكل
-              </button>
-            )}
-          </div>
-
-          {analyses.length > 0 && (
-            <div className="relative mb-4">
-              <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                value={phoneFilter}
-                onChange={(e) => setPhoneFilter(e.target.value)}
-                placeholder="ابحث برقم العميل..."
-                className="w-full bg-background border border-border rounded-lg pr-9 pl-8 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                dir="ltr"
-              />
-              {phoneFilter && (
-                <button
-                  onClick={() => setPhoneFilter("")}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          )}
-
-          {isLoading ? (
-            <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
-              <Loader2 size={18} className="animate-spin" />
-              جارٍ التحميل...
-            </div>
-          ) : analyses.length === 0 ? (
-            <div className="bg-card border border-border rounded-xl p-10 text-center">
-              <Mic size={36} className="text-muted-foreground/30 mx-auto mb-3" />
-              <p className="text-muted-foreground text-sm">لا توجد تحليلات بعد</p>
-              <p className="text-muted-foreground/60 text-xs mt-1">ارفع تسجيلاً للبدء</p>
-            </div>
-          ) : (() => {
-            const filtered = phoneFilter.trim()
-              ? analyses.filter((a) => a.phone?.includes(phoneFilter.trim()) || a.filename?.includes(phoneFilter.trim()) || a.caller_name?.includes(phoneFilter.trim()))
-              : analyses;
-            if (filtered.length === 0) return (
-              <div className="bg-card border border-border rounded-xl p-8 text-center">
-                <Search size={28} className="text-muted-foreground/30 mx-auto mb-2" />
-                <p className="text-muted-foreground text-sm">لا توجد نتائج للرقم "{phoneFilter}"</p>
-              </div>
-            );
-            return (
-              <div className="space-y-3">
-                {filtered.map((item) => {
-                  const status = item.status ?? "done";
-                  if (status === "pending") return <PendingAnalysisCard key={item.id} item={item} />;
-                  if (status === "failed") return <FailedAnalysisCard key={item.id} item={item} onRetry={handleRetry} onAutoRetry={handleAutoRetry} onDismiss={handleDismiss} />;
-                  return <AnalysisCard key={item.id} item={item} onDelete={handleDelete} />;
-                })}
-              </div>
-            );
           })()}
         </div>
 
