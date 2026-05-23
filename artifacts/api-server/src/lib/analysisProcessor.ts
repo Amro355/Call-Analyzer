@@ -8,28 +8,25 @@ import { getDb } from "./database";
 import { logger } from "./logger";
 import { loadAudioBuffer } from "./audioStorage";
 
-const groqApiKey = process.env["GROQ_API_KEY"];
-if (!groqApiKey) {
-  throw new Error("GROQ_API_KEY is not set. Add it in Secrets to enable analysis.");
+// ── Groq client (lazy) ────────────────────────────────────────────────────────
+// DO NOT throw at module load time — a missing key would crash the server
+// on startup ("initialization error") before any request is processed.
+// We validate at call time inside getOpenAI() so the server always starts.
+let _openai: OpenAI | null = null;
+function getOpenAI(): OpenAI {
+  if (_openai) return _openai;
+  const apiKey = process.env["GROQ_API_KEY"];
+  if (!apiKey) {
+    throw new Error("مفتاح GROQ_API_KEY غير مضبوط. أضفه في إعدادات Secrets لتفعيل التحليل.");
+  }
+  _openai = new OpenAI({ apiKey, baseURL: "https://api.groq.com/openai/v1" });
+  return _openai;
 }
-
-const openai = new OpenAI({
-  apiKey: groqApiKey,
-  baseURL: "https://api.groq.com/openai/v1",
-});
 
 const TRANSCRIPTION_MODEL = "whisper-large-v3";
 const ANALYSIS_MODEL = "llama-3.3-70b-versatile";
 
-// ── Audio normalization ────────────────────────────────────────────────────────
-// Full professional chain:
-//   afftdn        — FFT-based noise reduction (removes hiss, background hum)
-//   acompressor   — dynamic range compression (lifts quiet speech, tames peaks)
-//   silenceremove — strips silence at start/end AND internal gaps > 0.5s
-//                   (main cause of Whisper hallucinating Chinese/non-Arabic)
-//   highpass      — cuts sub-80 Hz rumble (wind, handling noise)
-//   loudnorm      — ITU-R BS.1770 loudness normalisation for consistent level
-
+// ── ffmpeg helper ─────────────────────────────────────────────────────────────
 function runFfmpeg(inputPath: string, outputPath: string, filters: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const ff = spawn("ffmpeg", [
@@ -50,71 +47,89 @@ function runFfmpeg(inputPath: string, outputPath: string, filters: string[]): Pr
   });
 }
 
-export async function normalizeToMp3(input: Buffer): Promise<Buffer> {
-  // We write the input to a real temp file (not stdin pipe) because MP4/M4A
-  // containers store their moov atom at the END of the file. ffmpeg needs to
-  // seek backwards to find it, which is impossible over a pipe — the result
-  // is an empty 171-byte mp3 that Groq Whisper rejects.
-  //
-  // Filter order: normalize BEFORE removing silence, otherwise quiet
-  // recordings get treated as silence and stripped completely.
-  //   highpass     → cut sub-80Hz rumble
-  //   loudnorm     → bring speech up to broadcast level (-16 LUFS)
-  //   acompressor  → even out loud/quiet variation
-  //   silenceremove × 2 (via areverse) → trim leading + trailing silence
+// ── Audio preparation — 3-tier fallback ──────────────────────────────────────
+// Tier 1: Full processing chain (best quality for Whisper)
+// Tier 2: Minimal chain — just highpass transcode
+// Tier 3: Raw original bytes — Groq accepts m4a/mp4/wav/ogg natively.
+//         This is the ultimate fallback: skip ffmpeg entirely.
+//
+// CRITICAL: MP4/M4A containers store the moov index at the END of the file.
+// ffmpeg CANNOT read them from stdin pipe — it must seek to find the index.
+// We always write a real temp file first.
+
+type PreparedAudio = { buffer: Buffer; filename: string; mimeType: string };
+
+async function prepareAudio(input: Buffer, originalFilename: string): Promise<PreparedAudio> {
   const id = randomUUID();
   const inputPath = join(tmpdir(), `cz-in-${id}`);
-  const outputPath = join(tmpdir(), `cz-out-${id}.mp3`);
+  const out1Path = join(tmpdir(), `cz-out1-${id}.mp3`);
+  const out2Path = join(tmpdir(), `cz-out2-${id}.mp3`);
 
   try {
     await fs.writeFile(inputPath, input);
 
-    const filters = [
-      "highpass=f=80",
-      // Use dynaudnorm instead of loudnorm — it normalizes loudness per-window
-      // without aggressively amplifying silence/noise into perceived speech
-      // (which caused Whisper to hallucinate "اشتركوا في القناة" YouTube text).
-      "dynaudnorm=f=200:g=15:p=0.7",
-      "acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2dB",
-      "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
-      "areverse",
-      "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
-      "areverse",
-    ];
-
+    // Tier 1: full enhancement chain
+    // Order matters: normalize FIRST so silence removal doesn't eat real speech.
+    //   highpass     — remove sub-80Hz rumble
+    //   dynaudnorm   — per-window normalization (won't amplify pure silence into hallucination noise)
+    //   acompressor  — lift quiet speech, tame peaks
+    //   silenceremove×2 (areverse trick) — trim only start/end silence
     try {
-      await runFfmpeg(inputPath, outputPath, filters);
+      await runFfmpeg(inputPath, out1Path, [
+        "highpass=f=80",
+        "dynaudnorm=f=200:g=15:p=0.7",
+        "acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2dB",
+        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
+        "areverse",
+        "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-50dB",
+        "areverse",
+      ]);
+      const out = await fs.readFile(out1Path);
+      if (out.length >= 2048) {
+        logger.info({ bytes: out.length }, "Audio prepared via full chain");
+        return { buffer: out, filename: "audio.mp3", mimeType: "audio/mpeg" };
+      }
+      logger.warn({ bytes: out.length }, "Full chain produced tiny output — trying minimal chain");
     } catch (err) {
-      // Fallback: some recordings have corrupt loudnorm metadata or odd
-      // sample rates that confuse the filter chain. Retry with a minimal
-      // chain that just transcodes to mono 16kHz mp3 — Whisper is robust
-      // enough to handle unprocessed audio.
-      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Full ffmpeg chain failed, retrying with minimal chain");
-      await runFfmpeg(inputPath, outputPath, ["highpass=f=80"]);
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Full ffmpeg chain failed — trying minimal chain");
     }
 
-    const out = await fs.readFile(outputPath);
-    if (out.length < 2048) {
-      throw new Error(`Audio normalization produced empty output (${out.length} bytes). The recording may be silent or corrupted.`);
+    // Tier 2: minimal transcode (no filters that could strip audio)
+    try {
+      await runFfmpeg(inputPath, out2Path, ["highpass=f=80"]);
+      const out = await fs.readFile(out2Path);
+      if (out.length >= 2048) {
+        logger.info({ bytes: out.length }, "Audio prepared via minimal chain");
+        return { buffer: out, filename: "audio.mp3", mimeType: "audio/mpeg" };
+      }
+      logger.warn({ bytes: out.length }, "Minimal chain also produced tiny output — sending raw");
+    } catch (err) {
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Minimal ffmpeg chain failed — sending raw bytes");
     }
-    return out;
+
+    // Tier 3: raw original bytes — Groq Whisper accepts m4a, mp4, wav, ogg, webm, flac
+    logger.info({ bytes: input.length, filename: originalFilename }, "Sending raw audio bytes to Groq");
+    const ext = originalFilename.split(".").pop()?.toLowerCase() ?? "mp4";
+    const mimeMap: Record<string, string> = {
+      m4a: "audio/mp4", mp4: "audio/mp4", mp3: "audio/mpeg",
+      wav: "audio/wav", ogg: "audio/ogg", aac: "audio/aac",
+      flac: "audio/flac", webm: "audio/webm", amr: "audio/amr", "3gp": "audio/amr",
+    };
+    return {
+      buffer: input,
+      filename: originalFilename,
+      mimeType: mimeMap[ext] ?? "audio/mp4",
+    };
   } finally {
     await fs.unlink(inputPath).catch(() => {});
-    await fs.unlink(outputPath).catch(() => {});
+    await fs.unlink(out1Path).catch(() => {});
+    await fs.unlink(out2Path).catch(() => {});
   }
 }
 
-// ── LLM transcript cleanup ────────────────────────────────────────────────────
-// Whisper is strong at phonetic recognition but weak at Arabic spelling,
-// punctuation, and speaker separation. This step uses LLaMA to:
-//   • Fix spelling and grammar while preserving dialect
-//   • Add Arabic punctuation (،  .  ؟  !)
-//   • Label speakers as متحدث١ / متحدث٢ when a turn change is detectable
-//   • Remove duplicate words / filler sounds (آ، أم، إيه)
-//   • Never add or invent content not present in the raw text
-
-// Common Whisper hallucinations on silent/noisy Arabic audio. These come from
-// YouTube/podcast training data and appear when there is no real speech.
+// ── Hallucination guard ───────────────────────────────────────────────────────
+// Whisper hallucinates these patterns when fed silent/near-silent audio.
+// They come from YouTube/podcast training data.
 const HALLUCINATION_PATTERNS = [
   /اشتركوا في القناة/i,
   /اشترك في القناة/i,
@@ -126,18 +141,16 @@ const HALLUCINATION_PATTERNS = [
 ];
 
 export function isLikelyHallucination(text: string): boolean {
-  const trimmed = text.trim();
-  // Very short outputs from Whisper are almost always hallucinations
-  if (trimmed.length < 15) return true;
-  // Known YouTube/podcast outro phrases
-  return HALLUCINATION_PATTERNS.some((p) => p.test(trimmed));
+  const t = text.trim();
+  if (t.length < 15) return true;
+  return HALLUCINATION_PATTERNS.some((p) => p.test(t));
 }
 
+// ── LLM transcript cleanup ────────────────────────────────────────────────────
 async function cleanupTranscription(raw: string): Promise<string> {
-  // Skip cleanup for short text — the LLM tends to invent context to "fix" it
   if (!raw || raw.trim().length < 100) return raw;
-
   try {
+    const openai = getOpenAI();
     const resp = await openai.chat.completions.create({
       model: ANALYSIS_MODEL,
       max_tokens: 2048,
@@ -155,13 +168,9 @@ async function cleanupTranscription(raw: string): Promise<string> {
 ٥. لا تضف أي معلومات أو كلمات غير موجودة في النص الأصلي.
 ٦. أعِد النص المُحسَّن فقط بدون أي شرح أو مقدمة.`,
         },
-        {
-          role: "user",
-          content: `النص الأصلي المُفرَّغ:\n${raw}`,
-        },
+        { role: "user", content: `النص الأصلي المُفرَّغ:\n${raw}` },
       ],
     });
-
     const cleaned = resp.choices[0]?.message?.content?.trim() ?? "";
     if (cleaned.length > 0) {
       logger.info({ rawChars: raw.length, cleanedChars: cleaned.length }, "Transcript cleanup done");
@@ -170,11 +179,10 @@ async function cleanupTranscription(raw: string): Promise<string> {
   } catch (err) {
     logger.warn({ err }, "Transcript cleanup failed — using raw Whisper output");
   }
-
   return raw;
 }
 
-// ── Main analysis pipeline ─────────────────────────────────────────────────────
+// ── Main pipeline ─────────────────────────────────────────────────────────────
 
 export async function processAnalysis(
   buffer: Buffer,
@@ -185,12 +193,14 @@ export async function processAnalysis(
 ): Promise<void> {
   const db = getDb();
   try {
-    logger.info({ filename, size: buffer.length }, "Normalizing audio to mp3...");
-    const mp3Buffer = await normalizeToMp3(buffer);
+    const openai = getOpenAI();
 
-    logger.info({ filename, originalSize: buffer.length, mp3Size: mp3Buffer.length }, "Transcribing audio...");
+    logger.info({ filename, size: buffer.length }, "Preparing audio...");
+    const audio = await prepareAudio(buffer, filename);
 
-    const audioFile = await toFile(mp3Buffer, "audio.mp3", { type: "audio/mpeg" });
+    logger.info({ filename, originalSize: buffer.length, preparedSize: audio.bytes ?? audio.buffer.length, mime: audio.mimeType }, "Transcribing...");
+
+    const audioFile = await toFile(audio.buffer, audio.filename, { type: audio.mimeType });
 
     const transcriptionResp = await openai.audio.transcriptions.create({
       file: audioFile,
@@ -203,16 +213,13 @@ export async function processAnalysis(
     const rawTranscription = transcriptionResp.text ?? "";
     const language = (transcriptionResp as { language?: string }).language ?? "ar";
 
-    // Reject obvious Whisper hallucinations (YouTube outros, "اشتركوا في القناة",
-    // etc.) before wasting an LLM call on analyzing them.
     if (isLikelyHallucination(rawTranscription)) {
-      logger.warn({ filename, text: rawTranscription }, "Detected Whisper hallucination — rejecting");
+      logger.warn({ filename, text: rawTranscription }, "Whisper hallucination detected — rejecting");
       throw new Error("لم نتمكن من سماع كلام واضح في التسجيل. تأكد من جودة التسجيل وحاول مرة أخرى.");
     }
 
-    logger.info({ chars: rawTranscription.length }, "Whisper done. Running LLM cleanup...");
+    logger.info({ chars: rawTranscription.length }, "Whisper done — running LLM cleanup + analysis in parallel...");
 
-    // LLM cleanup + analysis run in parallel for speed
     const [transcription, analysisResp] = await Promise.all([
       cleanupTranscription(rawTranscription),
       openai.chat.completions.create({
@@ -235,15 +242,10 @@ export async function processAnalysis(
 }
 قيم customer_evaluation المسموحة فقط: مهتم، غير_مهتم، يحتاج_متابعة`,
           },
-          {
-            role: "user",
-            content: `نص المكالمة:\n${rawTranscription}`,
-          },
+          { role: "user", content: `نص المكالمة:\n${rawTranscription}` },
         ],
       }),
     ]);
-
-    logger.info({ chars: transcription.length }, "Cleanup done. Parsing analysis...");
 
     let summary = "";
     let sentiment = "محايد";
@@ -279,7 +281,7 @@ export async function processAnalysis(
       customer_evaluation, pending_id,
     );
 
-    logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved to DB");
+    logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved");
 
     if (call_id) {
       try {
@@ -296,7 +298,7 @@ export async function processAnalysis(
       } catch { }
     }
   } catch (err) {
-    logger.error({ err, filename, call_id }, "Background analysis failed");
+    logger.error({ err, filename, call_id }, "Analysis failed");
     try {
       const errMsg = err instanceof Error ? err.message : String(err);
       db.prepare(`UPDATE call_analysis SET status = 'failed', error_message = ? WHERE id = ?`)
@@ -305,10 +307,8 @@ export async function processAnalysis(
   }
 }
 
-/**
- * Retries all failed call_analysis rows that have stored audio.
- * Called as a background fire-and-forget after each sync.
- */
+// ── Auto-retry failed analyses ────────────────────────────────────────────────
+
 export async function autoRetryFailedAnalyses(): Promise<number> {
   const db = getDb();
   type FailedRow = { id: number; filename: string | null; phone: string | null; call_id: string | null; audio_object_path: string };
@@ -321,7 +321,7 @@ export async function autoRetryFailedAnalyses(): Promise<number> {
 
   if (failed.length === 0) return 0;
 
-  logger.info({ count: failed.length }, "Auto-retrying failed analyses after sync");
+  logger.info({ count: failed.length }, "Auto-retrying failed analyses");
 
   const ids = failed.map((r) => r.id);
   db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL WHERE id IN (${ids.map(() => "?").join(",")})`).run(...ids);
@@ -329,13 +329,13 @@ export async function autoRetryFailedAnalyses(): Promise<number> {
   (async () => {
     for (const row of failed) {
       try {
-        const buffer = await loadAudioBuffer(row.audio_object_path);
-        await processAnalysis(buffer, row.filename ?? "recording.mp3", row.phone, row.call_id, row.id);
+        const buf = await loadAudioBuffer(row.audio_object_path);
+        await processAnalysis(buf, row.filename ?? "recording.mp4", row.phone, row.call_id, row.id);
       } catch (err) {
-        logger.error({ err, id: row.id }, "Auto-retry failed for analysis row");
+        logger.error({ err, id: row.id }, "Auto-retry failed");
       }
     }
-  })().catch((err) => logger.error({ err }, "autoRetryFailedAnalyses unhandled rejection"));
+  })().catch((err) => logger.error({ err }, "autoRetryFailedAnalyses unhandled"));
 
   return failed.length;
 }
