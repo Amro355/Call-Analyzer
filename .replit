@@ -32,3 +32,6 @@ channel = "stable-25_05"
 [userenv]
 
 [userenv.production]
+
+[userenv.shared]
+DB_PATH = "/home/runner/workspace/data/calls.db"
