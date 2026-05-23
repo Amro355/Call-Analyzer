@@ -82,15 +82,56 @@ export default function SettingsScreen() {
   const [scanMsg, setScanMsg] = useState("");
   const [scanProgress, setScanProgress] = useState<{ current: number; total: number; filename: string } | null>(null);
   const progressAnim = useRef(new Animated.Value(0)).current;
+  const progressFlashAnim = useRef(new Animated.Value(0)).current;
+  const progressOpacityAnim = useRef(new Animated.Value(1)).current;
+  const [progressDisplayData, setProgressDisplayData] = useState<{ current: number; total: number; filename: string } | null>(null);
 
   useEffect(() => {
-    const pct = scanProgress ? (scanProgress.current / scanProgress.total) * 100 : 0;
-    Animated.timing(progressAnim, {
-      toValue: pct,
-      duration: 300,
-      useNativeDriver: false,
-    }).start();
+    if (scanProgress !== null) {
+      setProgressDisplayData(scanProgress);
+      progressOpacityAnim.setValue(1);
+      progressFlashAnim.setValue(0);
+      const pct = (scanProgress.current / scanProgress.total) * 100;
+      Animated.timing(progressAnim, {
+        toValue: pct,
+        duration: 300,
+        useNativeDriver: false,
+      }).start();
+    }
   }, [scanProgress]);
+
+  useEffect(() => {
+    if (!scanning && progressDisplayData !== null) {
+      progressFlashAnim.setValue(0);
+      Animated.sequence([
+        Animated.timing(progressFlashAnim, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: false,
+        }),
+        Animated.timing(progressFlashAnim, {
+          toValue: 0.6,
+          duration: 200,
+          useNativeDriver: false,
+        }),
+        Animated.timing(progressFlashAnim, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: false,
+        }),
+        Animated.timing(progressOpacityAnim, {
+          toValue: 0,
+          duration: 500,
+          useNativeDriver: false,
+        }),
+      ]).start(() => {
+        setProgressDisplayData(null);
+        progressFlashAnim.setValue(0);
+        progressOpacityAnim.setValue(1);
+        progressAnim.setValue(0);
+      });
+    }
+  }, [scanning]);
 
   const [lastScanResult, setLastScanResult] = useState<ScanResult | null>(null);
   const [monitorEnabled, setMonitorEnabled] = useState(false);
@@ -978,25 +1019,28 @@ export default function SettingsScreen() {
           </View>
         ) : null}
 
-        {scanning && scanProgress ? (
-          <View style={{ marginTop: 8 }}>
+        {progressDisplayData ? (
+          <Animated.View style={{ marginTop: 8, opacity: progressOpacityAnim }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <Text style={[s.syncMsg, { color: colors.primary, flex: 1 }]}>
-                جارٍ تحليل ملف {scanProgress.current} من {scanProgress.total}...
+                جارٍ تحليل ملف {progressDisplayData.current} من {progressDisplayData.total}...
               </Text>
               <Text style={{ fontSize: 11, color: colors.primary, fontWeight: "600", marginLeft: 6 }}>
-                {Math.round((scanProgress.current / scanProgress.total) * 100)}%
+                {Math.round((progressDisplayData.current / progressDisplayData.total) * 100)}%
               </Text>
             </View>
             <Text style={[s.cardSub, { fontSize: 11, marginTop: 2 }]} numberOfLines={1}>
-              {scanProgress.filename}
+              {progressDisplayData.filename}
             </Text>
             <View style={{ height: 6, backgroundColor: "#e2e8f0", borderRadius: 3, marginTop: 6, overflow: "hidden" }}>
               <Animated.View
                 style={{
                   height: 6,
                   borderRadius: 3,
-                  backgroundColor: colors.primary,
+                  backgroundColor: progressFlashAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [colors.primary, "#16a34a"],
+                  }),
                   width: progressAnim.interpolate({
                     inputRange: [0, 100],
                     outputRange: ["0%", "100%"],
@@ -1005,7 +1049,7 @@ export default function SettingsScreen() {
                 }}
               />
             </View>
-          </View>
+          </Animated.View>
         ) : scanMsg !== "" ? (
           <Text style={[s.syncMsg, scanMsg.includes("✓") ? { color: "#16a34a" } : {}]}>
             {scanMsg}
