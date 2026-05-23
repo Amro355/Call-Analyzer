@@ -239,19 +239,26 @@ router.delete("/analysis/all", async (req: Request, res: Response): Promise<void
 });
 
 // DELETE /api/analysis/:id — dismiss/delete a failed (or any) analysis row
-router.delete("/analysis/:id", (req: Request, res: Response): void => {
+router.delete("/analysis/:id", async (req: Request, res: Response): Promise<void> => {
   const db = getDb();
   const id = parseInt(req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: "معرّف غير صالح" }); return; }
   const row = db.prepare("SELECT id, audio_object_path FROM call_analysis WHERE id = ?").get(id) as { id: number; audio_object_path: string | null } | undefined;
   if (!row) { res.status(404).json({ error: "التحليل غير موجود" }); return; }
   db.prepare("DELETE FROM call_analysis WHERE id = ?").run(id);
+  let audioDeleted = false;
+  let audioError: string | null = null;
   if (row.audio_object_path) {
-    deleteAudio(row.audio_object_path).catch((err) =>
-      logger.warn({ err, id }, "Failed to delete audio from object storage after row deletion")
-    );
+    try {
+      await deleteAudio(row.audio_object_path);
+      audioDeleted = true;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      audioError = message;
+      logger.warn({ err, id }, "Failed to delete audio from object storage after row deletion");
+    }
   }
-  res.json({ deleted: true });
+  res.json({ deleted: true, audioDeleted, audioError });
 });
 
 // POST /api/analysis/retry-id/:id — retry a failed analysis row by its numeric id

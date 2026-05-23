@@ -4,6 +4,7 @@ import { useLocation, Link } from "wouter";
 import { Layout } from "@/components/Layout";
 import { useAnalysisNotifier } from "@/contexts/AnalysisNotifierContext";
 import { useGetCleanupStatus } from "@workspace/api-client-react";
+import { useToast } from "@/hooks/use-toast";
 import {
   Upload,
   Mic,
@@ -422,6 +423,7 @@ function AnalysisCard({ item, onDelete }: { item: AnalysisResult; onDelete: (ite
 export default function RecordingAnalysisPage() {
   const qc = useQueryClient();
   const { clearNewlyCompleted } = useAnalysisNotifier();
+  const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -499,8 +501,28 @@ export default function RecordingAnalysisPage() {
     mutationFn: (item: AnalysisResult) =>
       fetch(`/api/analysis/${item.id}`, { method: "DELETE" }).then(async (r) => {
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "فشل الحذف");
+        return r.json() as Promise<{ deleted: boolean; audioDeleted: boolean; audioError: string | null }>;
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["analyses"] }),
+    onSuccess: (data, item) => {
+      qc.invalidateQueries({ queryKey: ["analyses"] });
+      qc.invalidateQueries({ queryKey: ["storageFiles"] });
+      if (item.audio_object_path) {
+        if (data.audioDeleted) {
+          toast({ title: "تم الحذف", description: "حُذف سجل التحليل والملف الصوتي المرتبط به" });
+        } else if (data.audioError) {
+          toast({
+            title: "تم حذف السجل",
+            description: "لم يتمكن النظام من حذف الملف الصوتي — قد يظهر في قائمة الملفات اليتيمة",
+            variant: "destructive",
+          });
+        }
+      } else {
+        toast({ title: "تم الحذف", description: "حُذف سجل التحليل بنجاح" });
+      }
+    },
+    onError: (e: Error) => {
+      toast({ title: "خطأ", description: e.message, variant: "destructive" });
+    },
   });
 
   const deleteAllMutation = useMutation({
