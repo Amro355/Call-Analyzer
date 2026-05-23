@@ -87,14 +87,10 @@ router.post(
     const buffer = req.file.buffer;
     const newCallersOnly = req.headers["x-new-callers-only"] === "true";
 
-    // Guard (fail-closed): in "new callers only" mode, skip unless call_id resolves to is_first_call=1.
-    // Missing call_id → skip (cannot confirm new-caller status).
-    // Unknown call_id → skip (not yet synced = not confirmed new).
-    if (newCallersOnly) {
-      if (!call_id) {
-        res.status(200).json({ skipped: true, reason: "no_call_id" });
-        return;
-      }
+    // Guard: in "new callers only" mode, skip ONLY when we have a call_id that resolves
+    // to a repeat caller.  If call_id is absent (bulk folder scan has no call_id), we
+    // always process the file — bulk scan is intentionally all-inclusive.
+    if (newCallersOnly && call_id) {
       const db = getDb();
       const callRow = db
         .prepare("SELECT is_first_call FROM calls WHERE call_id = ?")
