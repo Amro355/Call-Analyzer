@@ -1,11 +1,12 @@
 import { Feather } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useGetDevices } from "@workspace/api-client-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Platform,
   ScrollView,
   StyleSheet,
@@ -80,6 +81,17 @@ export default function SettingsScreen() {
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState("");
   const [scanProgress, setScanProgress] = useState<{ current: number; total: number; filename: string } | null>(null);
+  const progressAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const pct = scanProgress ? (scanProgress.current / scanProgress.total) * 100 : 0;
+    Animated.timing(progressAnim, {
+      toValue: pct,
+      duration: 300,
+      useNativeDriver: false,
+    }).start();
+  }, [scanProgress]);
+
   const [lastScanResult, setLastScanResult] = useState<ScanResult | null>(null);
   const [monitorEnabled, setMonitorEnabled] = useState(false);
   const [lastUploadTime, setLastUploadTime] = useState<string | null>(null);
@@ -980,12 +992,16 @@ export default function SettingsScreen() {
               {scanProgress.filename}
             </Text>
             <View style={{ height: 6, backgroundColor: "#e2e8f0", borderRadius: 3, marginTop: 6, overflow: "hidden" }}>
-              <View
+              <Animated.View
                 style={{
                   height: 6,
                   borderRadius: 3,
                   backgroundColor: colors.primary,
-                  width: `${Math.round((scanProgress.current / scanProgress.total) * 100)}%` as any,
+                  width: progressAnim.interpolate({
+                    inputRange: [0, 100],
+                    outputRange: ["0%", "100%"],
+                    extrapolate: "clamp",
+                  }),
                 }}
               />
             </View>
