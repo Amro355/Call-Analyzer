@@ -7,8 +7,8 @@ import {
   getGetContactHistoryQueryKey,
   useGetSheetsStatus,
 } from "@workspace/api-client-react";
-import { useState } from "react";
-import { Link } from "wouter";
+import { useState, useEffect } from "react";
+import { Link, useSearch } from "wouter";
 import { Search, X, Phone, Edit2, Save, Sheet, ExternalLink, BarChart2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
@@ -192,8 +192,18 @@ function ContactHistoryPanel({
 }
 
 export default function ContactsPage() {
+  const search_ = useSearch();
   const [search, setSearch] = useState("");
-  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(() => {
+    const params = new URLSearchParams(search_);
+    return params.get("phone") ?? null;
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(search_);
+    const phone = params.get("phone");
+    if (phone) setSelectedPhone(phone);
+  }, [search_]);
 
   const params = { search: search || undefined };
   const { data: contacts, isLoading } = useGetContacts(params, {

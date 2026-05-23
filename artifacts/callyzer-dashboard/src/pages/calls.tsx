@@ -1,7 +1,7 @@
 import { Layout } from "@/components/Layout";
 import { useGetCalls, useGetDevices, getGetCallsQueryKey, useGetSheetsStatus } from "@workspace/api-client-react";
 import { useState, useRef, useEffect } from "react";
-import { useSearch } from "wouter";
+import { useSearch, useLocation } from "wouter";
 import {
   Search, Download, ChevronRight, ChevronLeft, UserPlus, PhoneIncoming,
   X, FileText, TrendingUp, TrendingDown, Minus, Sparkles, RefreshCw, Upload,
@@ -159,6 +159,7 @@ function AnalysisModal({ call, onClose }: { call: CallRow; onClose: () => void }
 
 export default function CallsPage() {
   const search_ = useSearch();
+  const [, navigate] = useLocation();
   const urlParams = new URLSearchParams(search_);
   const initialFirstOnly = urlParams.get("first_only") === "true";
 
@@ -496,8 +497,16 @@ export default function CallsPage() {
                           <td className="px-4 py-3">
                             <div className="flex flex-col gap-0.5">
                               {call.caller_name ? (
-                                <span className="flex items-center gap-2 font-medium text-foreground">
-                                  {call.caller_name}
+                                <span className="flex items-center gap-2">
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigate(`/contacts?phone=${encodeURIComponent(call.phone)}`);
+                                    }}
+                                    className="font-medium text-primary hover:underline underline-offset-2 text-right"
+                                  >
+                                    {call.caller_name}
+                                  </button>
                                   {call.is_first_call === 1 && (
                                     <span className="text-[10px] bg-primary text-primary-foreground rounded-full px-1.5 py-0.5">
                                       جديد
