@@ -8,7 +8,8 @@ import {
   useGetSheetsStatus,
 } from "@workspace/api-client-react";
 import { useState } from "react";
-import { Search, X, Phone, Edit2, Save, Sheet, ExternalLink } from "lucide-react";
+import { Link } from "wouter";
+import { Search, X, Phone, Edit2, Save, Sheet, ExternalLink, BarChart2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 import { useQueryClient } from "@tanstack/react-query";
@@ -277,7 +278,19 @@ export default function ContactsPage() {
                         className="border-b border-border/60 hover:bg-muted/20 cursor-pointer transition-colors"
                       >
                         <td className="px-4 py-3 font-medium">{contact.name ?? "غير معروف"}</td>
-                        <td className="px-4 py-3 text-muted-foreground font-mono text-xs">{contact.phone}</td>
+                        <td className="px-4 py-3 text-muted-foreground font-mono text-xs">
+                          <div className="flex items-center gap-1.5">
+                            {contact.phone}
+                            <Link
+                              href={`/customer/${encodeURIComponent(contact.phone)}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-muted-foreground/50 hover:text-primary transition-colors"
+                              title="عرض تحليلات العميل"
+                            >
+                              <BarChart2 size={13} />
+                            </Link>
+                          </div>
+                        </td>
                         <td className="px-4 py-3">
                           <span className="font-semibold text-primary">{contact.call_count}</span>
                         </td>

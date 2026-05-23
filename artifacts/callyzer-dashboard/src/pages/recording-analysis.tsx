@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation, Link } from "wouter";
 import { Layout } from "@/components/Layout";
 import { useAnalysisNotifier } from "@/contexts/AnalysisNotifierContext";
 import { useGetCleanupStatus } from "@workspace/api-client-react";
@@ -146,14 +147,15 @@ function PendingAnalysisCard({ item }: { item: AnalysisResult }) {
           </p>
         </div>
         {item.phone && (
-          <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full flex items-center gap-1 flex-shrink-0">
+          <Link
+            href={`/customer/${encodeURIComponent(item.phone)}`}
+            onClick={(e) => e.stopPropagation()}
+            className="text-xs bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary px-2 py-0.5 rounded-full flex items-center gap-1 flex-shrink-0 transition-colors"
+            title="عرض صفحة العميل"
+          >
             <Hash size={10} />
-            {item.caller_name ? (
-              <span>{item.caller_name} · {item.phone}</span>
-            ) : (
-              item.phone
-            )}
-          </span>
+            {item.caller_name ? `${item.caller_name} · ${item.phone}` : item.phone}
+          </Link>
         )}
       </div>
     </div>
@@ -250,14 +252,15 @@ function AnalysisCard({ item, onDelete }: { item: AnalysisResult; onDelete: (ite
         </div>
         <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
           {item.phone && (
-            <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full flex items-center gap-1">
+            <Link
+              href={`/customer/${encodeURIComponent(item.phone)}`}
+              onClick={(e) => e.stopPropagation()}
+              className="text-xs bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary px-2 py-0.5 rounded-full flex items-center gap-1 transition-colors"
+              title="عرض صفحة العميل"
+            >
               <Hash size={10} />
-              {item.caller_name ? (
-                <span>{item.caller_name} · {item.phone}</span>
-              ) : (
-                item.phone
-              )}
-            </span>
+              {item.caller_name ? `${item.caller_name} · ${item.phone}` : item.phone}
+            </Link>
           )}
           <SentimentBadge sentiment={item.sentiment} />
           <EvaluationBadge evaluation={item.customer_evaluation} />

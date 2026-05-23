@@ -325,6 +325,50 @@ router.get("/analysis/cleanup-status", async (_req: Request, res: Response): Pro
   res.json({ ...cleanupState, ...storageStats });
 });
 
+// GET /api/analysis/by-phone/:phone — all analyses for a specific customer phone number
+router.get("/analysis/by-phone/:phone", (req: Request, res: Response): void => {
+  const db = getDb();
+  const phone = decodeURIComponent(req.params.phone);
+
+  const contact = db
+    .prepare("SELECT * FROM contacts WHERE phone = ?")
+    .get(phone) as { id: number; phone: string; name: string | null; call_count: number; first_seen: string | null; last_seen: string | null; notes: string | null; tags: string | null } | undefined;
+
+  const rows = db
+    .prepare("SELECT * FROM call_analysis WHERE phone = ? ORDER BY created_at DESC")
+    .all(phone) as AnalysisRow[];
+
+  const analyses = rows.map((r) => ({
+    ...r,
+    topics: safeParseJson(r.topics, []),
+    action_items: safeParseJson(r.action_items, []),
+    customer_evaluation: r.customer_evaluation ?? null,
+    status: r.status ?? "done",
+    error_message: r.error_message ?? null,
+    has_stored_audio: !!r.audio_object_path,
+  }));
+
+  const doneAnalyses = analyses.filter((a) => a.status === "done");
+  const evalCounts: Record<string, number> = {};
+  for (const a of doneAnalyses) {
+    if (a.customer_evaluation) {
+      evalCounts[a.customer_evaluation] = (evalCounts[a.customer_evaluation] ?? 0) + 1;
+    }
+  }
+
+  const lastAnalysis = analyses[0]?.created_at ?? null;
+
+  res.json({
+    contact: contact ?? { phone, name: null, call_count: 0, first_seen: null, last_seen: null, notes: null, tags: null },
+    analyses,
+    stats: {
+      total_analyses: analyses.length,
+      last_analysis: lastAnalysis,
+      evaluation_counts: evalCounts,
+    },
+  });
+});
+
 router.get("/analysis", (_req: Request, res: Response): void => {
   const db = getDb();
   const rows = db

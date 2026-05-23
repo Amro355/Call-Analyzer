@@ -11,6 +11,7 @@ import ContactsPage from "@/pages/contacts";
 import AnalyticsPage from "@/pages/analytics";
 import DevicesPage from "@/pages/devices";
 import RecordingAnalysisPage from "@/pages/recording-analysis";
+import CustomerPage from "@/pages/customer";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -31,6 +32,7 @@ function Router() {
       <Route path="/analytics" component={AnalyticsPage} />
       <Route path="/devices" component={DevicesPage} />
       <Route path="/recording-analysis" component={RecordingAnalysisPage} />
+      <Route path="/customer/:phone" component={CustomerPage} />
       <Route component={NotFound} />
     </Switch>
   );
