@@ -32,6 +32,7 @@ import { ar } from "date-fns/locale";
 interface AnalysisResult {
   id: number;
   phone: string | null;
+  caller_name: string | null;
   call_id: string | null;
   filename: string | null;
   transcription: string | null;
@@ -147,7 +148,11 @@ function PendingAnalysisCard({ item }: { item: AnalysisResult }) {
         {item.phone && (
           <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full flex items-center gap-1 flex-shrink-0">
             <Hash size={10} />
-            {item.phone}
+            {item.caller_name ? (
+              <span>{item.caller_name} · {item.phone}</span>
+            ) : (
+              item.phone
+            )}
           </span>
         )}
       </div>
@@ -247,7 +252,11 @@ function AnalysisCard({ item, onDelete }: { item: AnalysisResult; onDelete: (ite
           {item.phone && (
             <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full flex items-center gap-1">
               <Hash size={10} />
-              {item.phone}
+              {item.caller_name ? (
+                <span>{item.caller_name} · {item.phone}</span>
+              ) : (
+                item.phone
+              )}
             </span>
           )}
           <SentimentBadge sentiment={item.sentiment} />
@@ -636,7 +645,7 @@ export default function RecordingAnalysisPage() {
             </div>
           ) : (() => {
             const filtered = phoneFilter.trim()
-              ? analyses.filter((a) => a.phone?.includes(phoneFilter.trim()) || a.filename?.includes(phoneFilter.trim()))
+              ? analyses.filter((a) => a.phone?.includes(phoneFilter.trim()) || a.filename?.includes(phoneFilter.trim()) || a.caller_name?.includes(phoneFilter.trim()))
               : analyses;
             if (filtered.length === 0) return (
               <div className="bg-card border border-border rounded-xl p-8 text-center">

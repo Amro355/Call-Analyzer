@@ -60,6 +60,7 @@ type AnalysisRow = {
   error_message: string | null;
   audio_object_path: string | null;
   created_at: string;
+  caller_name: string | null;
 };
 
 // POST /api/analysis/upload — returns 202 immediately, processes in background
@@ -327,7 +328,14 @@ router.get("/analysis/cleanup-status", async (_req: Request, res: Response): Pro
 router.get("/analysis", (_req: Request, res: Response): void => {
   const db = getDb();
   const rows = db
-    .prepare("SELECT * FROM call_analysis ORDER BY created_at DESC LIMIT 100")
+    .prepare(`
+      SELECT ca.*,
+        COALESCE(c.caller_name, co.name) AS caller_name
+      FROM call_analysis ca
+      LEFT JOIN calls c ON ca.call_id IS NOT NULL AND c.call_id = ca.call_id
+      LEFT JOIN contacts co ON ca.phone IS NOT NULL AND co.phone = ca.phone
+      ORDER BY ca.created_at DESC LIMIT 100
+    `)
     .all() as AnalysisRow[];
 
   res.json(
@@ -339,6 +347,7 @@ router.get("/analysis", (_req: Request, res: Response): void => {
       status: r.status ?? "done",
       error_message: r.error_message ?? null,
       has_stored_audio: !!r.audio_object_path,
+      caller_name: r.caller_name ?? null,
     })),
   );
 });
@@ -346,7 +355,15 @@ router.get("/analysis", (_req: Request, res: Response): void => {
 router.get("/analysis/by-call/:call_id", (req: Request, res: Response): void => {
   const db = getDb();
   const row = db
-    .prepare("SELECT * FROM call_analysis WHERE call_id = ? ORDER BY created_at DESC LIMIT 1")
+    .prepare(`
+      SELECT ca.*,
+        COALESCE(c.caller_name, co.name) AS caller_name
+      FROM call_analysis ca
+      LEFT JOIN calls c ON ca.call_id IS NOT NULL AND c.call_id = ca.call_id
+      LEFT JOIN contacts co ON ca.phone IS NOT NULL AND co.phone = ca.phone
+      WHERE ca.call_id = ?
+      ORDER BY ca.created_at DESC LIMIT 1
+    `)
     .get(req.params.call_id) as AnalysisRow | undefined;
   if (!row) {
     res.status(404).json({ error: "التحليل غير موجود بعد" });
@@ -358,13 +375,21 @@ router.get("/analysis/by-call/:call_id", (req: Request, res: Response): void => 
     action_items: safeParseJson(row.action_items, []),
     customer_evaluation: row.customer_evaluation ?? null,
     has_stored_audio: !!row.audio_object_path,
+    caller_name: row.caller_name ?? null,
   });
 });
 
 router.get("/analysis/:id", (req: Request, res: Response): void => {
   const db = getDb();
   const row = db
-    .prepare("SELECT * FROM call_analysis WHERE id = ?")
+    .prepare(`
+      SELECT ca.*,
+        COALESCE(c.caller_name, co.name) AS caller_name
+      FROM call_analysis ca
+      LEFT JOIN calls c ON ca.call_id IS NOT NULL AND c.call_id = ca.call_id
+      LEFT JOIN contacts co ON ca.phone IS NOT NULL AND co.phone = ca.phone
+      WHERE ca.id = ?
+    `)
     .get(req.params.id) as AnalysisRow | undefined;
   if (!row) {
     res.status(404).json({ error: "التحليل غير موجود" });
@@ -376,6 +401,7 @@ router.get("/analysis/:id", (req: Request, res: Response): void => {
     action_items: safeParseJson(row.action_items, []),
     customer_evaluation: row.customer_evaluation ?? null,
     has_stored_audio: !!row.audio_object_path,
+    caller_name: row.caller_name ?? null,
   });
 });
 
