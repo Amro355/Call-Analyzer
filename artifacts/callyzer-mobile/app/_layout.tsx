@@ -2,6 +2,7 @@ import "../lib/backgroundSync";
 import { startCallEndMonitoring, CALL_MONITOR_ENABLED_KEY } from "../lib/callEndDetector";
 import { syncDeviceContacts, LAST_CONTACT_SYNC_KEY } from "../lib/contactSync";
 import { scanAndUploadNewRecordings, isAutoscanEnabled } from "../lib/recordingsWatcher";
+import { syncCallLog, LAST_SYNC_TS_KEY } from "../lib/callSync";
 import { AppState } from "react-native";
 import {
   Inter_400Regular,
@@ -80,18 +81,35 @@ export default function RootLayout() {
       }
     });
 
+    // Sync call log on startup (if it's been more than 5 minutes since last sync).
+    // BackgroundFetch alone is too unreliable on Android — this ensures data is
+    // always fresh when the user opens the app.
+    const runCallSyncIfStale = () => {
+      AsyncStorage.getItem(LAST_SYNC_TS_KEY).then((lastTs) => {
+        const lastSync = lastTs ? parseInt(lastTs) : 0;
+        const fiveMinMs = 5 * 60 * 1000;
+        if (Date.now() - lastSync > fiveMinMs) {
+          syncCallLog().catch(() => {/* silent — no permission or network */});
+        }
+      });
+    };
+    runCallSyncIfStale();
+
     // Run an immediate recordings scan on app startup if autoscan is enabled
     // so any new recordings made while the app was closed get uploaded right away.
     const runScanIfEnabled = () => {
       isAutoscanEnabled().then((enabled) => {
-        if (enabled) scanAndUploadNewRecordings().catch(() => {/* silent */});
+        if (enabled) scanAndUploadNewRecordings({ waitForAnalysis: false }).catch(() => {/* silent */});
       });
     };
     runScanIfEnabled();
 
-    // Also scan whenever the app returns to the foreground.
+    // Also sync + scan whenever the app returns to the foreground.
     const appSub = AppState.addEventListener("change", (next) => {
-      if (next === "active") runScanIfEnabled();
+      if (next === "active") {
+        runCallSyncIfStale();
+        runScanIfEnabled();
+      }
     });
 
     return () => { stop?.(); appSub.remove(); };

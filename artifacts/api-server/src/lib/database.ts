@@ -124,6 +124,12 @@ export function setSetting(key: string, value: string): void {
 }
 
 function shouldSeed(db: Database.Database): boolean {
+  // Once the permanent flag is set, NEVER re-seed — even if the calls table is
+  // later emptied (e.g. user clears data, DB path changes during a deploy, etc.)
+  const flag = db
+    .prepare("SELECT value FROM settings WHERE key = 'demo_seeded'")
+    .get() as { value: string } | undefined;
+  if (flag) return false;
   const row = db.prepare("SELECT COUNT(*) as count FROM calls").get() as {
     count: number;
   };
@@ -241,5 +247,7 @@ function seedData(db: Database.Database): void {
   });
 
   seedTx();
+  // Mark as seeded so this never runs again, even if calls table is cleared later
+  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('demo_seeded', '1')").run();
   logger.info("Demo data seeded successfully");
 }
