@@ -5,13 +5,13 @@ type NativeFgService = {
   stop: () => void;
   updateStatus: (text: string) => void;
   showNewCallerNotification: (phone: string, summary: string) => void;
+  saveConfig: (serverUrl: string, deviceId: string, deviceName: string, ownerName: string) => void;
 };
 
 let _native: NativeFgService | null = null;
 
 if (Platform.OS === "android") {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { requireNativeModule } = require("expo-modules-core");
     _native = requireNativeModule("CallMonitorForegroundService") as NativeFgService;
   } catch {
@@ -35,4 +35,20 @@ export function updateForegroundServiceStatus(text: string): void {
 
 export function showNewCallerNotification(phone: string, summary: string): void {
   _native?.showNewCallerNotification(phone, summary);
+}
+
+/**
+ * Persist server URL, device ID, device name, and owner name into Android
+ * SharedPreferences so the native-only Kotlin code (NativeSync, CallEndReceiver,
+ * BootReceiver) can sync call logs even when the app process is completely dead.
+ *
+ * Call this once on app startup and whenever the server URL or owner name changes.
+ */
+export function saveNativeConfig(
+  serverUrl: string,
+  deviceId: string,
+  deviceName: string,
+  ownerName: string,
+): void {
+  _native?.saveConfig?.(serverUrl, deviceId, deviceName, ownerName);
 }

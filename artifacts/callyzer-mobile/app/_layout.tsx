@@ -2,7 +2,8 @@ import "../lib/backgroundSync";
 import { startCallEndMonitoring, CALL_MONITOR_ENABLED_KEY } from "../lib/callEndDetector";
 import { syncDeviceContacts, LAST_CONTACT_SYNC_KEY } from "../lib/contactSync";
 import { scanAndUploadNewRecordings, isAutoscanEnabled } from "../lib/recordingsWatcher";
-import { syncCallLog, LAST_SYNC_TS_KEY } from "../lib/callSync";
+import { syncCallLog, LAST_SYNC_TS_KEY, getDeviceId, DEVICE_NAME_KEY, OWNER_NAME_KEY } from "../lib/callSync";
+import { saveNativeConfig } from "../modules/foreground-service";
 import { AppState } from "react-native";
 import {
   Inter_400Regular,
@@ -129,18 +130,32 @@ export default function RootLayout() {
   useEffect(() => {
     async function initServerUrl() {
       try {
-        const stored = await AsyncStorage.getItem(SERVER_URL_KEY);
+        const [stored, deviceName, ownerName] = await Promise.all([
+          AsyncStorage.getItem(SERVER_URL_KEY),
+          AsyncStorage.getItem(DEVICE_NAME_KEY),
+          AsyncStorage.getItem(OWNER_NAME_KEY),
+        ]);
         // EXPO_PUBLIC_API_URL takes priority (for external/Ubuntu servers).
         // Falls back to EXPO_PUBLIC_DOMAIN for Replit dev/staging.
         const defaultUrl =
           process.env.EXPO_PUBLIC_API_URL ??
           `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
-        setBaseUrl(stored ?? defaultUrl);
+        const resolvedUrl = stored ?? defaultUrl;
+        setBaseUrl(resolvedUrl);
+        // Push URL + device identity into native SharedPreferences so the
+        // Kotlin BroadcastReceivers can sync even when the JS bridge is dead.
+        saveNativeConfig(
+          resolvedUrl,
+          getDeviceId(),
+          deviceName ?? "",
+          ownerName ?? "",
+        );
       } catch {
         const defaultUrl =
           process.env.EXPO_PUBLIC_API_URL ??
           `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
         setBaseUrl(defaultUrl);
+        saveNativeConfig(defaultUrl, getDeviceId(), "", "");
       } finally {
         setUrlReady(true);
       }

@@ -22,8 +22,10 @@ import {
   SERVER_URL_KEY,
   DEVICE_NAME_KEY,
   OWNER_NAME_KEY,
+  getDeviceId,
   requestCallLogPermission,
 } from "../../lib/callSync";
+import { saveNativeConfig } from "../../modules/foreground-service";
 
 export default function SetupScreen() {
   const colors = useColors();
@@ -79,12 +81,18 @@ export default function SetupScreen() {
 
   async function saveSettings() {
     const url = serverUrl.trim().replace(/\/$/, "");
+    const finalDeviceName = deviceName.trim() || (Device.modelName ?? "Android Device");
+    const finalOwnerName = ownerName.trim();
     await Promise.all([
       AsyncStorage.setItem(SERVER_URL_KEY, url),
-      AsyncStorage.setItem(DEVICE_NAME_KEY, deviceName.trim() || (Device.modelName ?? "Android Device")),
-      AsyncStorage.setItem(OWNER_NAME_KEY, ownerName.trim()),
+      AsyncStorage.setItem(DEVICE_NAME_KEY, finalDeviceName),
+      AsyncStorage.setItem(OWNER_NAME_KEY, finalOwnerName),
     ]);
     if (url) setBaseUrl(url);
+    // Push the new values into native SharedPreferences immediately so the
+    // Kotlin BroadcastReceivers (CallEndReceiver, BootReceiver) can use them
+    // without needing the JS bridge to be running.
+    saveNativeConfig(url, getDeviceId(), finalDeviceName, finalOwnerName);
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
     if (Platform.OS !== "web") {
