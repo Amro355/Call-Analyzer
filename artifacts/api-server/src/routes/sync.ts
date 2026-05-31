@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { getDb } from "../lib/database";
+import { transaction, queryOne, queryRun } from "../lib/database";
 import { SyncCallsBody, SyncCallsResponse, SyncContactsBody, SyncContactsResponse, CheckNewCallersBody, CheckNewCallersResponse } from "@workspace/api-zod";
 import { appendCallsToSheet, appendLeadsToSheet } from "../lib/sheets";
 import { autoRetryFailedAnalyses } from "../lib/analysisProcessor";
@@ -13,38 +13,19 @@ router.post("/sync", async (req, res): Promise<void> => {
     return;
   }
 
-  const { device_id, device_name, owner_name, phone_number, calls } =
-    parsed.data;
-  const db = getDb();
+  const { device_id, device_name, owner_name, phone_number, calls } = parsed.data;
 
   // Upsert device
-  db.prepare(`
-    INSERT INTO devices (device_id, device_name, owner_name, phone_number, last_sync)
-    VALUES (?, ?, ?, ?, datetime('now'))
-    ON CONFLICT(device_id) DO UPDATE SET
-      device_name = excluded.device_name,
-      owner_name = excluded.owner_name,
-      phone_number = excluded.phone_number,
-      last_sync = excluded.last_sync
-  `).run(device_id, device_name ?? null, owner_name ?? null, phone_number ?? null);
-
-  const insertContact = db.prepare(`
-    INSERT OR IGNORE INTO contacts (phone, name, call_count, first_seen, last_seen)
-    VALUES (?, ?, 1, ?, ?)
-  `);
-
-  const updateContactName = db.prepare(`
-    UPDATE contacts SET name = ? WHERE phone = ? AND name IS NULL
-  `);
-
-  const updateContact = db.prepare(`
-    UPDATE contacts SET call_count = call_count + 1, last_seen = ? WHERE phone = ?
-  `);
-
-  const insertCall = db.prepare(`
-    INSERT OR IGNORE INTO calls (call_id, device_id, phone, caller_name, type, duration, timestamp, is_first_call)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  await queryRun(
+    `INSERT INTO devices (device_id, device_name, owner_name, phone_number, last_sync)
+     VALUES ($1, $2, $3, $4, NOW()::text)
+     ON CONFLICT(device_id) DO UPDATE SET
+       device_name = EXCLUDED.device_name,
+       owner_name = EXCLUDED.owner_name,
+       phone_number = EXCLUDED.phone_number,
+       last_sync = EXCLUDED.last_sync`,
+    [device_id, device_name ?? null, owner_name ?? null, phone_number ?? null],
+  );
 
   let synced = 0;
   let firstCallers = 0;
@@ -61,44 +42,41 @@ router.post("/sync", async (req, res): Promise<void> => {
     is_first_call: number;
   }> = [];
 
-  const tx = db.transaction(() => {
+  await transaction(async (client) => {
     for (const call of calls) {
-      // Determine if this is a new contact BEFORE inserting the call
-      // A caller is "new" only when BOTH conditions hold:
-      //   1. Phone not in contacts table (never called before)
-      //   2. No saved name (not a known/saved contact in the device)
-      const existing = db
-        .prepare("SELECT id FROM contacts WHERE phone = ?")
-        .get(call.phone);
-      const isFirst = (!existing && !call.caller_name) ? 1 : 0;
+      const existingContact = await client.query(
+        "SELECT id FROM contacts WHERE phone = $1",
+        [call.phone],
+      );
+      const isFirst = (!existingContact.rows[0] && !call.caller_name) ? 1 : 0;
 
-      // Attempt to insert the call (IGNORE means duplicate call_id is skipped)
-      const result = insertCall.run(
-        call.call_id,
-        device_id,
-        call.phone,
-        call.caller_name ?? null,
-        call.type,
-        call.duration,
-        call.timestamp,
-        isFirst,
+      const insertResult = await client.query(
+        `INSERT INTO calls (call_id, device_id, phone, caller_name, type, duration, timestamp, is_first_call)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (call_id) DO NOTHING`,
+        [call.call_id, device_id, call.phone, call.caller_name ?? null, call.type, call.duration, call.timestamp, isFirst],
       );
 
-      if (result.changes > 0) {
-        // Call was successfully inserted — now update contact stats
+      if ((insertResult.rowCount ?? 0) > 0) {
         if (isFirst) {
-          insertContact.run(
-            call.phone,
-            call.caller_name ?? null,
-            call.timestamp,
-            call.timestamp,
+          await client.query(
+            `INSERT INTO contacts (phone, name, call_count, first_seen, last_seen)
+             VALUES ($1, $2, 1, $3, $3)
+             ON CONFLICT (phone) DO NOTHING`,
+            [call.phone, call.caller_name ?? null, call.timestamp],
           );
           firstCallers++;
         } else {
           if (call.caller_name) {
-            updateContactName.run(call.caller_name, call.phone);
+            await client.query(
+              "UPDATE contacts SET name = $1 WHERE phone = $2 AND name IS NULL",
+              [call.caller_name, call.phone],
+            );
           }
-          updateContact.run(call.timestamp, call.phone);
+          await client.query(
+            "UPDATE contacts SET call_count = call_count + 1, last_seen = $1 WHERE phone = $2",
+            [call.timestamp, call.phone],
+          );
         }
         synced++;
         if (isFirst) newCallerCallIds.push(call.call_id);
@@ -118,8 +96,6 @@ router.post("/sync", async (req, res): Promise<void> => {
     }
   });
 
-  tx();
-
   // Async push to Google Sheets — all new calls (non-blocking, best effort)
   if (newCallObjects.length > 0) {
     appendCallsToSheet(newCallObjects).catch((err) => {
@@ -127,7 +103,7 @@ router.post("/sync", async (req, res): Promise<void> => {
     });
   }
 
-  // Push any first-time caller (any type) to "عملاء محتملون" sheet immediately
+  // Push any first-time callers to "عملاء محتملون" sheet
   const newLeads = newCallObjects.filter((c) => c.is_first_call === 1);
   if (newLeads.length > 0) {
     appendLeadsToSheet(newLeads).catch((err) => {
@@ -139,10 +115,9 @@ router.post("/sync", async (req, res): Promise<void> => {
     SyncCallsResponse.parse({ synced, firstCallers, skipped, newCallerCallIds }),
   );
 
-  // After every sync, auto-retry any failed analyses that have stored audio (fire-and-forget)
   if (synced > 0 || skipped > 0) {
     autoRetryFailedAnalyses().catch((err) =>
-      req.log?.warn({ err }, "autoRetryFailedAnalyses error after sync")
+      req.log?.warn({ err }, "autoRetryFailedAnalyses error after sync"),
     );
   }
 });
@@ -155,21 +130,17 @@ router.post("/sync/check-new", async (req, res): Promise<void> => {
   }
 
   const { phones } = parsed.data;
-  const db = getDb();
 
-  // A phone is "new" only if it's not in the contacts table AND has no saved name.
-  // The check-new endpoint receives raw phone numbers without names, so we check
-  // the contacts table name field: if a contact exists with a non-null name, it's a saved contact.
-  const newPhones = phones.filter((phone) => {
-    const contact = db
-      .prepare("SELECT id, name FROM contacts WHERE phone = ?")
-      .get(phone) as { id: number; name: string | null } | undefined;
-    // Not new if already in contacts table with a saved name
-    if (contact && contact.name) return false;
-    // Not new if already in contacts table (called before, even without a name)
-    if (contact) return false;
-    return true;
-  });
+  const newPhones: string[] = [];
+  for (const phone of phones) {
+    const contact = await queryOne<{ id: number; name: string | null }>(
+      "SELECT id, name FROM contacts WHERE phone = $1",
+      [phone],
+    );
+    if (contact && contact.name) continue;
+    if (contact) continue;
+    newPhones.push(phone);
+  }
 
   res.json(CheckNewCallersResponse.parse({ newPhones }));
 });
@@ -182,27 +153,21 @@ router.post("/sync/contacts", async (req, res): Promise<void> => {
   }
 
   const { contacts } = parsed.data;
-  const db = getDb();
 
-  const upsert = db.prepare(`
-    INSERT INTO contacts (phone, name, call_count, first_seen, last_seen)
-    VALUES (?, ?, 0, datetime('now'), datetime('now'))
-    ON CONFLICT(phone) DO UPDATE SET
-      name = CASE WHEN contacts.name IS NULL OR contacts.name = '' THEN excluded.name ELSE contacts.name END
-  `);
+  let imported = 0;
+  for (const c of contacts) {
+    const normalizedPhone = c.phone.replace(/\s+/g, "");
+    if (!normalizedPhone) continue;
+    const changed = await queryRun(
+      `INSERT INTO contacts (phone, name, call_count, first_seen, last_seen)
+       VALUES ($1, $2, 0, NOW()::text, NOW()::text)
+       ON CONFLICT(phone) DO UPDATE SET
+         name = CASE WHEN contacts.name IS NULL OR contacts.name = '' THEN EXCLUDED.name ELSE contacts.name END`,
+      [normalizedPhone, c.name.trim()],
+    );
+    if (changed > 0) imported++;
+  }
 
-  const tx = db.transaction(() => {
-    let imported = 0;
-    for (const c of contacts) {
-      const normalizedPhone = c.phone.replace(/\s+/g, "");
-      if (!normalizedPhone) continue;
-      const result = upsert.run(normalizedPhone, c.name.trim());
-      if (result.changes > 0) imported++;
-    }
-    return imported;
-  });
-
-  const imported = tx();
   res.json(SyncContactsResponse.parse({ imported, total: contacts.length }));
 });
 

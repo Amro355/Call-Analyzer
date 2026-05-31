@@ -2,15 +2,13 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { deleteOldAudio, deleteAudio } from "./lib/audioStorage";
 import { recordCleanupRun } from "./lib/cleanupState";
-import { getDb } from "./lib/database";
+import { initDb, queryAll } from "./lib/database";
 import { objectStorageClient } from "./lib/objectStorage";
 
 const rawPort = process.env["PORT"];
 
 if (!rawPort) {
-  throw new Error(
-    "PORT environment variable is required but was not provided.",
-  );
+  throw new Error("PORT environment variable is required but was not provided.");
 }
 
 const port = Number(rawPort);
@@ -18,6 +16,12 @@ const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
+
+// Initialize PostgreSQL connection and seed demo data if needed
+initDb().catch((err) => {
+  logger.error({ err }, "Failed to initialize PostgreSQL — exiting");
+  process.exit(1);
+});
 
 app.listen(port, (err) => {
   if (err) {
@@ -43,11 +47,10 @@ app.listen(port, (err) => {
     try {
       const bucketId = process.env["DEFAULT_OBJECT_STORAGE_BUCKET_ID"] ?? "";
       if (!bucketId) return;
-      const db = getDb();
-      const linkedPaths = new Set(
-        (db.prepare("SELECT audio_object_path FROM call_analysis WHERE audio_object_path IS NOT NULL").all() as { audio_object_path: string }[])
-          .map((r) => r.audio_object_path)
+      const rows = await queryAll<{ audio_object_path: string }>(
+        "SELECT audio_object_path FROM call_analysis WHERE audio_object_path IS NOT NULL",
       );
+      const linkedPaths = new Set(rows.map((r) => r.audio_object_path));
       const bucket = objectStorageClient.bucket(bucketId);
       const [gcsFiles] = await bucket.getFiles({ prefix: "callyzer-audio" });
       const orphans = gcsFiles.filter((f) => !linkedPaths.has(f.name));

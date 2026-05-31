@@ -1,0 +1,1 @@
+- [SQLite→PostgreSQL migration](pg-migration.md) — API server fully migrated to pg; all routes async; COUNT()::int cast required.

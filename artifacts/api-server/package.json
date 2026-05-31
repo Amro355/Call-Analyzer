@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "export NODE_ENV=development && (cd ../../node_modules/.pnpm/better-sqlite3@12.8.0/node_modules/better-sqlite3 && test -f build/Release/better_sqlite3.node || ./node_modules/.bin/prebuild-install) && pnpm run build && pnpm run start",
+    "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
@@ -12,6 +12,7 @@
   "dependencies": {
     "@google-cloud/storage": "^7.19.0",
     "@replit/connectors-sdk": "^0.4.1",
+    "@types/pg": "^8.18.0",
     "@workspace/api-zod": "workspace:*",
     "@workspace/db": "workspace:*",
     "@workspace/integrations-openai-ai-server": "workspace:*",
@@ -26,6 +27,7 @@
     "openai": "^6.27.0",
     "p-limit": "^7.3.0",
     "p-retry": "^7.1.1",
+    "pg": "^8.20.0",
     "pino": "^9",
     "pino-http": "^10"
   },

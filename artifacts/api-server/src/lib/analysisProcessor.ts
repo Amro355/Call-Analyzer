@@ -4,14 +4,11 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import OpenAI, { toFile } from "openai";
-import { getDb } from "./database";
+import { queryOne, queryAll, queryRun } from "./database";
 import { logger } from "./logger";
 import { loadAudioBuffer } from "./audioStorage";
 
 // ── Groq client (lazy) ────────────────────────────────────────────────────────
-// DO NOT throw at module load time — a missing key would crash the server
-// on startup ("initialization error") before any request is processed.
-// We validate at call time inside getOpenAI() so the server always starts.
 let _openai: OpenAI | null = null;
 function getOpenAI(): OpenAI {
   if (_openai) return _openai;
@@ -47,16 +44,6 @@ function runFfmpeg(inputPath: string, outputPath: string, filters: string[]): Pr
   });
 }
 
-// ── Audio preparation — 3-tier fallback ──────────────────────────────────────
-// Tier 1: Full processing chain (best quality for Whisper)
-// Tier 2: Minimal chain — just highpass transcode
-// Tier 3: Raw original bytes — Groq accepts m4a/mp4/wav/ogg natively.
-//         This is the ultimate fallback: skip ffmpeg entirely.
-//
-// CRITICAL: MP4/M4A containers store the moov index at the END of the file.
-// ffmpeg CANNOT read them from stdin pipe — it must seek to find the index.
-// We always write a real temp file first.
-
 type PreparedAudio = { buffer: Buffer; filename: string; mimeType: string };
 
 async function prepareAudio(input: Buffer, originalFilename: string): Promise<PreparedAudio> {
@@ -68,13 +55,6 @@ async function prepareAudio(input: Buffer, originalFilename: string): Promise<Pr
   try {
     await fs.writeFile(inputPath, input);
 
-    // Tier 1: safe transcode — highpass only.
-    // Tested: dynaudnorm and acompressor distort quiet phone-call recordings
-    // (32kbps AAC mic audio) in a way that causes Whisper to hallucinate
-    // "اشتركوا في القناة" even though the raw file transcribes perfectly.
-    // highpass=f=80 removes sub-80Hz rumble without touching speech content.
-    // No silenceremove — Whisper handles silence fine, and silenceremove
-    // was stripping speech on quiet recordings.
     try {
       await runFfmpeg(inputPath, out1Path, ["highpass=f=80"]);
       const out = await fs.readFile(out1Path);
@@ -82,12 +62,10 @@ async function prepareAudio(input: Buffer, originalFilename: string): Promise<Pr
         logger.info({ bytes: out.length }, "Audio prepared via highpass chain");
         return { buffer: out, filename: "audio.mp3", mimeType: "audio/mpeg" };
       }
-      logger.warn({ bytes: out.length }, "Highpass chain produced tiny output — trying plain transcode");
     } catch (err) {
       logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Highpass chain failed — trying plain transcode");
     }
 
-    // Tier 2: plain transcode — no filters at all, just convert container/codec
     try {
       await runFfmpeg(inputPath, out2Path, ["anull"]);
       const out = await fs.readFile(out2Path);
@@ -95,12 +73,10 @@ async function prepareAudio(input: Buffer, originalFilename: string): Promise<Pr
         logger.info({ bytes: out.length }, "Audio prepared via plain transcode");
         return { buffer: out, filename: "audio.mp3", mimeType: "audio/mpeg" };
       }
-      logger.warn({ bytes: out.length }, "Plain transcode also produced tiny output — sending raw");
     } catch (err) {
       logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Plain transcode failed — sending raw bytes");
     }
 
-    // Tier 3: raw original bytes — Groq Whisper accepts m4a, mp4, wav, ogg, webm, flac
     logger.info({ bytes: input.length, filename: originalFilename }, "Sending raw audio bytes to Groq");
     const ext = originalFilename.split(".").pop()?.toLowerCase() ?? "mp4";
     const mimeMap: Record<string, string> = {
@@ -108,11 +84,7 @@ async function prepareAudio(input: Buffer, originalFilename: string): Promise<Pr
       wav: "audio/wav", ogg: "audio/ogg", aac: "audio/aac",
       flac: "audio/flac", webm: "audio/webm", amr: "audio/amr", "3gp": "audio/amr",
     };
-    return {
-      buffer: input,
-      filename: originalFilename,
-      mimeType: mimeMap[ext] ?? "audio/mp4",
-    };
+    return { buffer: input, filename: originalFilename, mimeType: mimeMap[ext] ?? "audio/mp4" };
   } finally {
     await fs.unlink(inputPath).catch(() => {});
     await fs.unlink(out1Path).catch(() => {});
@@ -121,8 +93,6 @@ async function prepareAudio(input: Buffer, originalFilename: string): Promise<Pr
 }
 
 // ── Hallucination guard ───────────────────────────────────────────────────────
-// Whisper hallucinates these patterns when fed silent/near-silent audio.
-// They come from YouTube/podcast training data.
 const HALLUCINATION_PATTERNS = [
   /اشتركوا في القناة/i,
   /اشترك في القناة/i,
@@ -135,13 +105,10 @@ const HALLUCINATION_PATTERNS = [
 
 export function isLikelyHallucination(text: string): boolean {
   const t = text.trim();
-  // Only reject truly empty output — short real speech is valid
-  // ("مرحبا" = 6 chars, "آلو" = 3 chars — these ARE real transcriptions)
   if (t.length < 3) return true;
   return HALLUCINATION_PATTERNS.some((p) => p.test(t));
 }
 
-// ── LLM transcript cleanup ────────────────────────────────────────────────────
 async function cleanupTranscription(raw: string): Promise<string> {
   if (!raw || raw.trim().length < 100) return raw;
   try {
@@ -186,23 +153,16 @@ export async function processAnalysis(
   call_id: string | null,
   pending_id: number,
 ): Promise<void> {
-  const db = getDb();
   try {
     const openai = getOpenAI();
 
     logger.info({ filename, size: buffer.length }, "Preparing audio...");
     const audio = await prepareAudio(buffer, filename);
 
-    logger.info({ filename, originalSize: buffer.length, preparedSize: audio.bytes ?? audio.buffer.length, mime: audio.mimeType }, "Transcribing...");
+    logger.info({ filename, preparedSize: audio.buffer.length, mime: audio.mimeType }, "Transcribing...");
 
     const audioFile = await toFile(audio.buffer, audio.filename, { type: audio.mimeType });
 
-    // DO NOT use a prompt here. Testing showed that providing any Arabic prompt
-    // causes Groq to return a cached hallucination ("اشتركوا في القناة") in ~0.5s
-    // for recordings it has seen before. Without a prompt, Groq processes the
-    // audio fresh (~2s) and returns correct transcription.
-    // language:"ar" already constrains output to Arabic — no prompt needed.
-    // DO NOT use verbose_json — also triggers the caching/hallucination path.
     const transcriptionResp = await openai.audio.transcriptions.create({
       file: audioFile,
       model: TRANSCRIPTION_MODEL,
@@ -269,24 +229,19 @@ export async function processAnalysis(
       summary = analysisResp.choices[0]?.message?.content ?? "";
     }
 
-    db.prepare(`
-      UPDATE call_analysis SET
-        transcription = ?, summary = ?, sentiment = ?,
-        topics = ?, action_items = ?, language = ?,
-        customer_evaluation = ?, status = 'done',
+    await queryRun(
+      `UPDATE call_analysis SET
+        transcription = $1, summary = $2, sentiment = $3,
+        topics = $4, action_items = $5, language = $6,
+        customer_evaluation = $7, status = 'done',
         error_message = NULL,
-        created_at = datetime('now')
-      WHERE id = ?
-    `).run(
-      transcription, summary, sentiment,
-      JSON.stringify(topics), JSON.stringify(action_items), language,
-      customer_evaluation, pending_id,
+        created_at = NOW()::text
+      WHERE id = $8`,
+      [transcription, summary, sentiment, JSON.stringify(topics), JSON.stringify(action_items), language, customer_evaluation, pending_id],
     );
 
     logger.info({ call_id, customer_evaluation, pending_id }, "Analysis saved");
 
-    // Always sync to Google Sheets after every completed analysis.
-    // Runs even when call_id and phone are both absent, as long as there is transcription.
     if (call_id || phone || transcription) {
       try {
         const { appendAnalysisToSheet } = await import("./sheets.js");
@@ -297,7 +252,11 @@ export async function processAnalysis(
     if (customer_evaluation) {
       try {
         const { updateLeadEvaluation } = await import("./sheets.js");
-        const effectivePhone = phone ?? (call_id ? (db.prepare("SELECT phone FROM calls WHERE call_id = ?").get(call_id) as { phone: string } | undefined)?.phone : null) ?? null;
+        let effectivePhone = phone;
+        if (!effectivePhone && call_id) {
+          const callRow = await queryOne<{ phone: string }>("SELECT phone FROM calls WHERE call_id = $1", [call_id]);
+          effectivePhone = callRow?.phone ?? null;
+        }
         if (effectivePhone) await updateLeadEvaluation(effectivePhone, customer_evaluation);
       } catch { }
     }
@@ -305,8 +264,10 @@ export async function processAnalysis(
     logger.error({ err, filename, call_id }, "Analysis failed");
     try {
       const errMsg = err instanceof Error ? err.message : String(err);
-      db.prepare(`UPDATE call_analysis SET status = 'failed', error_message = ? WHERE id = ?`)
-        .run(errMsg, pending_id);
+      await queryRun(
+        "UPDATE call_analysis SET status = 'failed', error_message = $1 WHERE id = $2",
+        [errMsg, pending_id],
+      );
     } catch { }
   }
 }
@@ -314,21 +275,23 @@ export async function processAnalysis(
 // ── Auto-retry failed analyses ────────────────────────────────────────────────
 
 export async function autoRetryFailedAnalyses(): Promise<number> {
-  const db = getDb();
   type FailedRow = { id: number; filename: string | null; phone: string | null; call_id: string | null; audio_object_path: string };
-  const failed = db.prepare(`
-    SELECT id, filename, phone, call_id, audio_object_path
-    FROM call_analysis
-    WHERE status = 'failed' AND audio_object_path IS NOT NULL
-    LIMIT 20
-  `).all() as FailedRow[];
+  const failed = await queryAll<FailedRow>(
+    `SELECT id, filename, phone, call_id, audio_object_path
+     FROM call_analysis
+     WHERE status = 'failed' AND audio_object_path IS NOT NULL
+     LIMIT 20`,
+  );
 
   if (failed.length === 0) return 0;
 
   logger.info({ count: failed.length }, "Auto-retrying failed analyses");
 
   const ids = failed.map((r) => r.id);
-  db.prepare(`UPDATE call_analysis SET status = 'pending', error_message = NULL WHERE id IN (${ids.map(() => "?").join(",")})`).run(...ids);
+  await queryRun(
+    "UPDATE call_analysis SET status = 'pending', error_message = NULL WHERE id = ANY($1::int[])",
+    [ids],
+  );
 
   (async () => {
     for (const row of failed) {

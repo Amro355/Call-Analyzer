@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { getDb } from "../lib/database";
+import { queryAll } from "../lib/database";
 import {
   GetHourlyAnalyticsResponse,
   GetDailyAnalyticsResponse,
@@ -8,21 +8,16 @@ import {
 const router: IRouter = Router();
 
 router.get("/analytics/hourly", async (_req, res): Promise<void> => {
-  const db = getDb();
+  const rows = await queryAll<{ hour: number; count: string }>(
+    `SELECT EXTRACT(HOUR FROM timestamp::timestamptz)::int as hour, COUNT(*) as count
+     FROM calls
+     GROUP BY hour
+     ORDER BY hour`,
+  );
 
-  const rows = db
-    .prepare(
-      `SELECT CAST(strftime('%H', timestamp) AS INTEGER) as hour, COUNT(*) as count
-       FROM calls
-       GROUP BY hour
-       ORDER BY hour`,
-    )
-    .all() as Array<{ hour: number; count: number }>;
-
-  // Fill in missing hours with 0
   const hourMap = new Map<number, number>();
   for (const row of rows) {
-    hourMap.set(row.hour, row.count);
+    hourMap.set(row.hour, parseInt(row.count as unknown as string, 10));
   }
 
   const result = Array.from({ length: 24 }, (_, h) => ({
@@ -34,8 +29,6 @@ router.get("/analytics/hourly", async (_req, res): Promise<void> => {
 });
 
 router.get("/analytics/daily", async (_req, res): Promise<void> => {
-  const db = getDb();
-
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -47,19 +40,18 @@ router.get("/analytics/daily", async (_req, res): Promise<void> => {
     dEnd.setDate(dEnd.getDate() + 1);
     const dateStr = d.toISOString().split("T")[0];
 
-    const rows = db
-      .prepare(
-        `SELECT type, COUNT(*) as count,
-                SUM(CASE WHEN is_first_call = 1 THEN 1 ELSE 0 END) as new_count
-         FROM calls
-         WHERE timestamp >= ? AND timestamp < ?
-         GROUP BY type`,
-      )
-      .all(d.toISOString(), dEnd.toISOString()) as Array<{
+    const rows = await queryAll<{
       type: string;
-      count: number;
-      new_count: number;
-    }>;
+      count: string;
+      new_count: string;
+    }>(
+      `SELECT type, COUNT(*) as count,
+              SUM(CASE WHEN is_first_call = 1 THEN 1 ELSE 0 END) as new_count
+       FROM calls
+       WHERE timestamp >= $1 AND timestamp < $2
+       GROUP BY type`,
+      [d.toISOString(), dEnd.toISOString()],
+    );
 
     const day = {
       date: dateStr,
@@ -71,12 +63,14 @@ router.get("/analytics/daily", async (_req, res): Promise<void> => {
       returningCallers: 0,
     };
     for (const row of rows) {
-      if (row.type === "INCOMING") day.incoming = row.count;
-      else if (row.type === "OUTGOING") day.outgoing = row.count;
-      else if (row.type === "MISSED") day.missed = row.count;
-      else if (row.type === "REJECTED") day.rejected = row.count;
-      day.newCallers += row.new_count;
-      day.returningCallers += row.count - row.new_count;
+      const count = parseInt(row.count as unknown as string, 10);
+      const newCount = parseInt(row.new_count as unknown as string, 10);
+      if (row.type === "INCOMING") day.incoming = count;
+      else if (row.type === "OUTGOING") day.outgoing = count;
+      else if (row.type === "MISSED") day.missed = count;
+      else if (row.type === "REJECTED") day.rejected = count;
+      day.newCallers += newCount;
+      day.returningCallers += count - newCount;
     }
     result.push(day);
   }

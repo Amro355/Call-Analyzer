@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { getDb } from "../lib/database";
+import { queryOne, queryAll, queryRun, queryInsert } from "../lib/database";
 import {
   GetContactsResponse,
   GetContactsQueryParams,
@@ -15,21 +15,17 @@ import {
 const router: IRouter = Router();
 
 router.get("/contacts", async (req, res): Promise<void> => {
-  const db = getDb();
   const parsed = GetContactsQueryParams.safeParse(req.query);
   const search = parsed.success ? (parsed.data.search ?? null) : null;
 
   let contacts;
   if (search) {
-    contacts = db
-      .prepare(
-        "SELECT * FROM contacts WHERE phone LIKE ? OR name LIKE ? ORDER BY call_count DESC",
-      )
-      .all(`%${search}%`, `%${search}%`);
+    contacts = await queryAll(
+      "SELECT * FROM contacts WHERE phone LIKE $1 OR name LIKE $2 ORDER BY call_count DESC",
+      [`%${search}%`, `%${search}%`],
+    );
   } else {
-    contacts = db
-      .prepare("SELECT * FROM contacts ORDER BY call_count DESC")
-      .all();
+    contacts = await queryAll("SELECT * FROM contacts ORDER BY call_count DESC");
   }
 
   res.json(GetContactsResponse.parse(contacts));
@@ -43,26 +39,25 @@ router.post("/contacts", async (req, res): Promise<void> => {
   }
 
   const { phone, name, tags, notes } = parsed.data;
-  const db = getDb();
 
-  const existing = db
-    .prepare("SELECT * FROM contacts WHERE phone = ?")
-    .get(phone) as { id: number } | undefined;
+  const existing = await queryOne<{ id: number }>(
+    "SELECT * FROM contacts WHERE phone = $1",
+    [phone],
+  );
 
   if (existing) {
-    db.prepare(
-      "UPDATE contacts SET name = ?, tags = ?, notes = ? WHERE phone = ?",
-    ).run(name ?? null, tags ?? null, notes ?? null, phone);
+    await queryRun(
+      "UPDATE contacts SET name = $1, tags = $2, notes = $3 WHERE phone = $4",
+      [name ?? null, tags ?? null, notes ?? null, phone],
+    );
   } else {
-    db.prepare(
-      "INSERT INTO contacts (phone, name, tags, notes, call_count) VALUES (?, ?, ?, ?, 0)",
-    ).run(phone, name ?? null, tags ?? null, notes ?? null);
+    await queryInsert(
+      "INSERT INTO contacts (phone, name, tags, notes, call_count) VALUES ($1, $2, $3, $4, 0) RETURNING id",
+      [phone, name ?? null, tags ?? null, notes ?? null],
+    );
   }
 
-  const contact = db
-    .prepare("SELECT * FROM contacts WHERE phone = ?")
-    .get(phone);
-
+  const contact = await queryOne("SELECT * FROM contacts WHERE phone = $1", [phone]);
   res.json(UpsertContactResponse.parse(contact));
 });
 
@@ -77,21 +72,20 @@ router.get("/contacts/:phone", async (req, res): Promise<void> => {
     return;
   }
 
-  const db = getDb();
-  const contact = db
-    .prepare("SELECT * FROM contacts WHERE phone = ?")
-    .get(params.data.phone);
+  const contact = await queryOne(
+    "SELECT * FROM contacts WHERE phone = $1",
+    [params.data.phone],
+  );
 
   if (!contact) {
     res.status(404).json({ error: "Contact not found" });
     return;
   }
 
-  const calls = db
-    .prepare(
-      "SELECT * FROM calls WHERE phone = ? ORDER BY timestamp DESC LIMIT 100",
-    )
-    .all(params.data.phone);
+  const calls = await queryAll(
+    "SELECT * FROM calls WHERE phone = $1 ORDER BY timestamp DESC LIMIT 100",
+    [params.data.phone],
+  );
 
   res.json(GetContactHistoryResponse.parse({ contact, calls }));
 });
@@ -113,10 +107,10 @@ router.patch("/contacts/:phone/callback", async (req, res): Promise<void> => {
     return;
   }
 
-  const db = getDb();
-  const contact = db
-    .prepare("SELECT id FROM contacts WHERE phone = ?")
-    .get(pathParams.data.phone);
+  const contact = await queryOne<{ id: number }>(
+    "SELECT id FROM contacts WHERE phone = $1",
+    [pathParams.data.phone],
+  );
 
   if (!contact) {
     res.status(404).json({ error: "Contact not found" });
@@ -124,9 +118,10 @@ router.patch("/contacts/:phone/callback", async (req, res): Promise<void> => {
   }
 
   const callbackDoneVal = body.data.callback_done ? 1 : 0;
-  db.prepare(
-    "UPDATE contacts SET callback_done = ? WHERE phone = ?",
-  ).run(callbackDoneVal, pathParams.data.phone);
+  await queryRun(
+    "UPDATE contacts SET callback_done = $1 WHERE phone = $2",
+    [callbackDoneVal, pathParams.data.phone],
+  );
 
   res.json(
     UpdateCallbackStatusResponse.parse({
