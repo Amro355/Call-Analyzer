@@ -101,6 +101,10 @@ export interface Call {
   analysis_transcript?: string | null;
   /** @nullable */
   analysis_customer_evaluation?: string | null;
+  /** @nullable */
+  analysis_status?: string | null;
+  /** @nullable */
+  analysis_error_message?: string | null;
 }
 
 export interface Device {
@@ -268,6 +272,13 @@ export interface CleanupStatusResponse {
   storageFileCount: number;
 }
 
+export interface RecomputeFirstCallsResponse {
+  /** Number of calls whose is_first_call flag was changed */
+  updated: number;
+  /** Total number of calls processed */
+  total: number;
+}
+
 export interface ErrorResponse {
   error: string;
 }
@@ -279,6 +290,7 @@ export type GetCallsParams = {
   date_to?: string;
   search?: string;
   first_only?: boolean;
+  analysis_status?: GetCallsAnalysisStatus;
   page?: number;
   limit?: number;
 };
@@ -290,6 +302,16 @@ export const GetCallsType = {
   OUTGOING: "OUTGOING",
   MISSED: "MISSED",
   REJECTED: "REJECTED",
+} as const;
+
+export type GetCallsAnalysisStatus =
+  (typeof GetCallsAnalysisStatus)[keyof typeof GetCallsAnalysisStatus];
+
+export const GetCallsAnalysisStatus = {
+  pending: "pending",
+  processing: "processing",
+  done: "done",
+  failed: "failed",
 } as const;
 
 export type GetContactsParams = {

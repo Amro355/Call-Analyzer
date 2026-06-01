@@ -32,6 +32,7 @@ import type {
   HealthStatus,
   HourlyData,
   MissedCallsResponse,
+  RecomputeFirstCallsResponse,
   SheetsExportResponse,
   SheetsStatusResponse,
   SyncContactsRequest,
@@ -1431,6 +1432,89 @@ export function useGetSheetsStatus<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Resets is_first_call for every row in the calls table, then marks the earliest call per normalized phone number as is_first_call=1. Run once after changing the new-caller definition.
+
+ * @summary Recompute is_first_call for all historical calls
+ */
+export const getRecomputeFirstCallsUrl = () => {
+  return `/api/admin/recompute-first-calls`;
+};
+
+export const recomputeFirstCalls = async (
+  options?: RequestInit,
+): Promise<RecomputeFirstCallsResponse> => {
+  return customFetch<RecomputeFirstCallsResponse>(getRecomputeFirstCallsUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRecomputeFirstCallsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recomputeFirstCalls>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recomputeFirstCalls>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["recomputeFirstCalls"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recomputeFirstCalls>>,
+    void
+  > = () => {
+    return recomputeFirstCalls(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecomputeFirstCallsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recomputeFirstCalls>>
+>;
+
+export type RecomputeFirstCallsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Recompute is_first_call for all historical calls
+ */
+export const useRecomputeFirstCalls = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recomputeFirstCalls>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof recomputeFirstCalls>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getRecomputeFirstCallsMutationOptions(options));
+};
 
 /**
  * @summary Get last audio cleanup run info

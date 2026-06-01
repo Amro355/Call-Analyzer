@@ -104,6 +104,8 @@ export const GetDashboardResponse = zod.object({
       analysis_sentiment: zod.string().nullish(),
       analysis_transcript: zod.string().nullish(),
       analysis_customer_evaluation: zod.string().nullish(),
+      analysis_status: zod.string().nullish(),
+      analysis_error_message: zod.string().nullish(),
     }),
   ),
   callTypeDistribution: zod.object({
@@ -136,7 +138,9 @@ export const GetCallsQueryParams = zod.object({
   date_to: zod.coerce.string().optional(),
   search: zod.coerce.string().optional(),
   first_only: zod.coerce.boolean().optional(),
-  analysis_status: zod.enum(["pending", "done", "failed"]).optional(),
+  analysis_status: zod
+    .enum(["pending", "processing", "done", "failed"])
+    .optional(),
   page: zod.coerce.number().default(getCallsQueryPageDefault),
   limit: zod.coerce.number().default(getCallsQueryLimitDefault),
 });
@@ -273,6 +277,8 @@ export const GetContactHistoryResponse = zod.object({
       analysis_sentiment: zod.string().nullish(),
       analysis_transcript: zod.string().nullish(),
       analysis_customer_evaluation: zod.string().nullish(),
+      analysis_status: zod.string().nullish(),
+      analysis_error_message: zod.string().nullish(),
     }),
   ),
 });
@@ -341,9 +347,6 @@ export const GetDevicesResponse = zod.array(GetDevicesResponseItem);
 export const ExportToSheetsResponse = zod.object({
   success: zod.boolean(),
   spreadsheetUrl: zod.string().nullish(),
-  contactsUrl: zod.string().nullish(),
-  callsUrl: zod.string().nullish(),
-  newCustomersUrl: zod.string().nullish(),
   message: zod.string().nullish(),
 });
 
@@ -353,9 +356,18 @@ export const ExportToSheetsResponse = zod.object({
 export const GetSheetsStatusResponse = zod.object({
   connected: zod.boolean(),
   spreadsheetUrl: zod.string().nullish(),
-  contactsUrl: zod.string().nullish(),
-  callsUrl: zod.string().nullish(),
-  newCustomersUrl: zod.string().nullish(),
+});
+
+/**
+ * Resets is_first_call for every row in the calls table, then marks the earliest call per normalized phone number as is_first_call=1. Run once after changing the new-caller definition.
+
+ * @summary Recompute is_first_call for all historical calls
+ */
+export const RecomputeFirstCallsResponse = zod.object({
+  updated: zod
+    .number()
+    .describe("Number of calls whose is_first_call flag was changed"),
+  total: zod.number().describe("Total number of calls processed"),
 });
 
 /**
@@ -364,6 +376,10 @@ export const GetSheetsStatusResponse = zod.object({
 export const GetCleanupStatusResponse = zod.object({
   lastRunAt: zod.string().nullable(),
   lastDeletedCount: zod.number().nullable(),
-  storageTotalBytes: zod.number(),
-  storageFileCount: zod.number(),
+  storageTotalBytes: zod
+    .number()
+    .describe("Total size in bytes of all currently stored audio files"),
+  storageFileCount: zod
+    .number()
+    .describe("Number of audio files currently stored"),
 });

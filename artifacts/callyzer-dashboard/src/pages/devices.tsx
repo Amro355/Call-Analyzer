@@ -1,11 +1,32 @@
 import { Layout } from "@/components/Layout";
-import { useGetDevices } from "@workspace/api-client-react";
-import { Smartphone, Wifi, WifiOff } from "lucide-react";
+import { useGetDevices, useRecomputeFirstCalls } from "@workspace/api-client-react";
+import { Smartphone, Wifi, WifiOff, RefreshCw } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
+import { useToast } from "@/hooks/use-toast";
 
 export default function DevicesPage() {
   const { data: devices, isLoading } = useGetDevices();
+  const recompute = useRecomputeFirstCalls();
+  const { toast } = useToast();
+
+  const handleRecompute = () => {
+    recompute.mutate(undefined, {
+      onSuccess: (res) => {
+        toast({
+          title: "تم إصلاح البيانات ✓",
+          description: `تم تحديث ${res.updated} مكالمة من أصل ${res.total} بناءً على التعريف الجديد للمتصلين الجدد.`,
+        });
+      },
+      onError: () => {
+        toast({
+          title: "خطأ",
+          description: "فشل إصلاح بيانات المتصلين الجدد.",
+          variant: "destructive",
+        });
+      },
+    });
+  };
 
   const now = Date.now();
 
@@ -17,9 +38,33 @@ export default function DevicesPage() {
   return (
     <Layout title="الأجهزة">
       <div className="space-y-4">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Smartphone size={16} />
-          <span>{isLoading ? "..." : `${devices?.length ?? 0} جهاز مسجل`}</span>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Smartphone size={16} />
+            <span>{isLoading ? "..." : `${devices?.length ?? 0} جهاز مسجل`}</span>
+          </div>
+        </div>
+
+        <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm">
+          <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div>
+              <h3 className="font-semibold text-sm mb-1">إصلاح بيانات المتصلين الجدد</h3>
+              <p className="text-xs text-muted-foreground max-w-md">
+                إذا تغيّر تعريف "المتصل الجديد"، استخدم هذا الزر لإعادة حساب علامة
+                <span className="font-mono mx-1">is_first_call</span>
+                لجميع المكالمات القديمة. يكفي تشغيله مرة واحدة.
+              </p>
+            </div>
+            <button
+              data-testid="recompute-first-calls-btn"
+              onClick={handleRecompute}
+              disabled={recompute.isPending}
+              className="flex items-center gap-2 text-sm px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw size={14} className={recompute.isPending ? "animate-spin" : ""} />
+              {recompute.isPending ? "جارٍ الإصلاح..." : "إصلاح البيانات"}
+            </button>
+          </div>
         </div>
 
         <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">

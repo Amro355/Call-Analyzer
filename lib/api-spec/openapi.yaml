@@ -138,6 +138,11 @@ paths:
           in: query
           schema:
             type: boolean
+        - name: analysis_status
+          in: query
+          schema:
+            type: string
+            enum: [pending, processing, done, failed]
         - name: page
           in: query
           schema:
@@ -346,6 +351,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/SheetsStatusResponse"
 
+  /admin/recompute-first-calls:
+    post:
+      operationId: recomputeFirstCalls
+      tags: [admin]
+      summary: Recompute is_first_call for all historical calls
+      description: >
+        Resets is_first_call for every row in the calls table, then marks
+        the earliest call per normalized phone number as is_first_call=1.
+        Run once after changing the new-caller definition.
+      responses:
+        "200":
+          description: Recompute result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecomputeFirstCallsResponse"
+
   /analysis/cleanup-status:
     get:
       operationId: getCleanupStatus
@@ -515,6 +537,10 @@ components:
         analysis_transcript:
           type: ["string", "null"]
         analysis_customer_evaluation:
+          type: ["string", "null"]
+        analysis_status:
+          type: ["string", "null"]
+        analysis_error_message:
           type: ["string", "null"]
       required:
         - id
@@ -875,6 +901,19 @@ components:
         - lastDeletedCount
         - storageTotalBytes
         - storageFileCount
+
+    RecomputeFirstCallsResponse:
+      type: object
+      properties:
+        updated:
+          type: integer
+          description: Number of calls whose is_first_call flag was changed
+        total:
+          type: integer
+          description: Total number of calls processed
+      required:
+        - updated
+        - total
 
     ErrorResponse:
       type: object

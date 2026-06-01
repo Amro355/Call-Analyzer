@@ -5,6 +5,7 @@
  * Callyzer API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { GetCallsAnalysisStatus } from "./getCallsAnalysisStatus";
 import type { GetCallsType } from "./getCallsType";
 
 export type GetCallsParams = {
@@ -14,6 +15,7 @@ export type GetCallsParams = {
   date_to?: string;
   search?: string;
   first_only?: boolean;
+  analysis_status?: GetCallsAnalysisStatus;
   page?: number;
   limit?: number;
 };
