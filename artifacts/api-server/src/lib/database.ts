@@ -1,5 +1,6 @@
 import { Pool, PoolClient } from "pg";
 import { logger } from "./logger";
+import { normalizePhone } from "./newCallers";
 
 const pool = new Pool({
   connectionString: process.env["DATABASE_URL"],
@@ -86,4 +87,42 @@ export async function setSetting(key: string, value: string): Promise<void> {
 export async function initDb(): Promise<void> {
   await pool.query("SELECT 1");
   logger.info("PostgreSQL connected");
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seen_callers (
+      phone       TEXT        PRIMARY KEY,
+      first_seen  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  const existing = await pool.query(
+    "SELECT COUNT(*)::int AS cnt FROM seen_callers",
+  );
+  const alreadyFilled = (existing.rows[0]?.cnt ?? 0) > 0;
+
+  if (!alreadyFilled) {
+    const callPhones = await pool.query<{ phone: string; first_seen: Date }>(
+      `SELECT phone, MIN(timestamp::timestamptz) AS first_seen
+       FROM calls
+       WHERE phone IS NOT NULL AND phone <> ''
+       GROUP BY phone`,
+    );
+    for (const row of callPhones.rows) {
+      const normalized = normalizePhone(row.phone);
+      await pool.query(
+        `INSERT INTO seen_callers (phone, first_seen)
+         VALUES ($1, $2)
+         ON CONFLICT (phone) DO NOTHING`,
+        [normalized, row.first_seen],
+      );
+    }
+    if (callPhones.rows.length > 0) {
+      logger.info(
+        { count: callPhones.rows.length },
+        "seen_callers backfilled from calls",
+      );
+    }
+  }
+
+  logger.info("seen_callers schema ready");
 }

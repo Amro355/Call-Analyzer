@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
-import { transaction, queryOne, queryRun } from "../lib/database";
+import { transaction, queryAll, queryRun } from "../lib/database";
 import { SyncCallsBody, SyncCallsResponse, SyncContactsBody, SyncContactsResponse, CheckNewCallersBody, CheckNewCallersResponse } from "@workspace/api-zod";
 import { appendCallsToSheet, appendLeadsToSheet } from "../lib/sheets";
 import { autoRetryFailedAnalyses } from "../lib/analysisProcessor";
+import { normalizePhone } from "../lib/newCallers";
 
 const router: IRouter = Router();
 
@@ -44,11 +45,16 @@ router.post("/sync", async (req, res): Promise<void> => {
 
   await transaction(async (client) => {
     for (const call of calls) {
-      const existingContact = await client.query(
-        "SELECT id FROM contacts WHERE phone = $1",
-        [call.phone],
+      const normalizedPhone = normalizePhone(call.phone);
+
+      // Atomic "first ever seen?" check — insert wins the race, conflict means already known
+      const seenResult = await client.query(
+        `INSERT INTO seen_callers (phone, first_seen)
+         VALUES ($1, $2::timestamptz)
+         ON CONFLICT (phone) DO NOTHING`,
+        [normalizedPhone, call.timestamp],
       );
-      const isFirst = (!existingContact.rows[0] && !call.caller_name) ? 1 : 0;
+      const isFirst = (seenResult.rowCount ?? 0) > 0 ? 1 : 0;
 
       const insertResult = await client.query(
         `INSERT INTO calls (call_id, device_id, phone, caller_name, type, duration, timestamp, is_first_call)
@@ -63,19 +69,19 @@ router.post("/sync", async (req, res): Promise<void> => {
             `INSERT INTO contacts (phone, name, call_count, first_seen, last_seen)
              VALUES ($1, $2, 1, $3, $3)
              ON CONFLICT (phone) DO NOTHING`,
-            [call.phone, call.caller_name ?? null, call.timestamp],
+            [normalizedPhone, call.caller_name ?? null, call.timestamp],
           );
           firstCallers++;
         } else {
           if (call.caller_name) {
             await client.query(
               "UPDATE contacts SET name = $1 WHERE phone = $2 AND name IS NULL",
-              [call.caller_name, call.phone],
+              [call.caller_name, normalizedPhone],
             );
           }
           await client.query(
             "UPDATE contacts SET call_count = call_count + 1, last_seen = $1 WHERE phone = $2",
-            [call.timestamp, call.phone],
+            [call.timestamp, normalizedPhone],
           );
         }
         synced++;
@@ -91,6 +97,14 @@ router.post("/sync", async (req, res): Promise<void> => {
           is_first_call: isFirst,
         });
       } else {
+        // Call already exists — if seen_callers was just inserted (isFirst=1) we must roll it back
+        // to avoid counting this phone as new when the call itself is a duplicate.
+        if (isFirst) {
+          await client.query(
+            "DELETE FROM seen_callers WHERE phone = $1 AND first_seen = $2::timestamptz",
+            [normalizedPhone, call.timestamp],
+          );
+        }
         skipped++;
       }
     }
@@ -131,16 +145,18 @@ router.post("/sync/check-new", async (req, res): Promise<void> => {
 
   const { phones } = parsed.data;
 
-  const newPhones: string[] = [];
-  for (const phone of phones) {
-    const contact = await queryOne<{ id: number; name: string | null }>(
-      "SELECT id, name FROM contacts WHERE phone = $1",
-      [phone],
-    );
-    if (contact && contact.name) continue;
-    if (contact) continue;
-    newPhones.push(phone);
+  if (phones.length === 0) {
+    res.json(CheckNewCallersResponse.parse({ newPhones: [] }));
+    return;
   }
+
+  const normalizedPhones = phones.map(normalizePhone);
+  const seenRows = await queryAll<{ phone: string }>(
+    "SELECT phone FROM seen_callers WHERE phone = ANY($1)",
+    [normalizedPhones],
+  );
+  const seenSet = new Set(seenRows.map((r) => r.phone));
+  const newPhones = phones.filter((p) => !seenSet.has(normalizePhone(p)));
 
   res.json(CheckNewCallersResponse.parse({ newPhones }));
 });

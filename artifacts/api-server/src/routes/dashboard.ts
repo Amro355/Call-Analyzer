@@ -45,19 +45,23 @@ router.get("/dashboard", async (req, res): Promise<void> => {
       "SELECT COUNT(*) as count FROM calls WHERE type = 'MISSED'",
     ),
     queryOne<{ count: string }>(
-      "SELECT COUNT(*) as count FROM calls WHERE is_first_call = 1 AND timestamp >= $1",
-      [todayStr],
+      `SELECT COUNT(*) AS count FROM seen_callers
+       WHERE first_seen >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh'`,
     ),
     queryOne<{ count: string }>(
-      "SELECT COUNT(*) as count FROM calls WHERE is_first_call = 1 AND timestamp >= $1",
-      [new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()],
+      `SELECT COUNT(*) AS count FROM seen_callers
+       WHERE first_seen >= NOW() - INTERVAL '24 hours'`,
     ),
     queryOne<{ avg: string | null }>(
       "SELECT AVG(duration) as avg FROM calls WHERE type IN ('INCOMING','OUTGOING') AND duration > 0",
     ),
     queryAll<{ phone: string; name: string | null }>(
-      "SELECT DISTINCT phone, caller_name as name FROM calls WHERE is_first_call = 1 AND timestamp >= $1 LIMIT 10",
-      [todayStr],
+      `SELECT sc.phone, co.name
+       FROM seen_callers sc
+       LEFT JOIN contacts co ON co.phone = sc.phone
+       WHERE sc.first_seen >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh'
+       ORDER BY sc.first_seen DESC
+       LIMIT 10`,
     ),
     queryAll(
       `SELECT c.*,
