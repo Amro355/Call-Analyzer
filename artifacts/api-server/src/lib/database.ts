@@ -102,19 +102,23 @@ export async function initDb(): Promise<void> {
     INSERT INTO seen_callers (phone, first_seen)
     SELECT
       CASE
-        WHEN phone LIKE '00966%'
-          THEN '+966' || substring(phone FROM 6)
-        WHEN phone LIKE '9665%' AND phone NOT LIKE '+%'
-          THEN '+' || phone
-        WHEN phone LIKE '05%' AND length(phone) = 10
-          THEN '+966' || substring(phone FROM 2)
-        WHEN phone ~ '^5[0-9]{8}$'
-          THEN '+966' || phone
-        ELSE phone
+        WHEN p LIKE '00966%'
+          THEN '+966' || substring(p FROM 6)
+        WHEN p LIKE '9665%' AND p NOT LIKE '+%'
+          THEN '+' || p
+        WHEN p LIKE '05%' AND length(p) = 10
+          THEN '+966' || substring(p FROM 2)
+        WHEN p ~ '^5[0-9]{8}$'
+          THEN '+966' || p
+        ELSE p
       END                          AS norm_phone,
       MIN(timestamp::timestamptz)  AS first_seen
-    FROM calls
-    WHERE phone IS NOT NULL AND phone <> ''
+    FROM (
+      SELECT regexp_replace(phone, '[\\s\\-().]+', '', 'g') AS p,
+             timestamp
+      FROM calls
+      WHERE phone IS NOT NULL AND phone <> ''
+    ) cleaned
     GROUP BY norm_phone
     ON CONFLICT (phone) DO UPDATE
       SET first_seen = LEAST(seen_callers.first_seen, EXCLUDED.first_seen)

@@ -60,7 +60,7 @@ router.post("/sync", async (req, res): Promise<void> => {
         `INSERT INTO calls (call_id, device_id, phone, caller_name, type, duration, timestamp, is_first_call)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (call_id) DO NOTHING`,
-        [call.call_id, device_id, call.phone, call.caller_name ?? null, call.type, call.duration, call.timestamp, isFirst],
+        [call.call_id, device_id, normalizedPhone, call.caller_name ?? null, call.type, call.duration, call.timestamp, isFirst],
       );
 
       if ((insertResult.rowCount ?? 0) > 0) {
@@ -88,7 +88,7 @@ router.post("/sync", async (req, res): Promise<void> => {
         if (isFirst) newCallerCallIds.push(call.call_id);
         newCallObjects.push({
           call_id: call.call_id,
-          phone: call.phone,
+          phone: normalizedPhone,
           caller_name: call.caller_name ?? null,
           type: call.type,
           duration: call.duration,
