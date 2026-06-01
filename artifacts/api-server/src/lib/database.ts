@@ -1,6 +1,5 @@
 import { Pool, PoolClient } from "pg";
 import { logger } from "./logger";
-import { normalizePhone } from "./newCallers";
 
 const pool = new Pool({
   connectionString: process.env["DATABASE_URL"],
@@ -95,33 +94,35 @@ export async function initDb(): Promise<void> {
     )
   `);
 
-  const existing = await pool.query(
-    "SELECT COUNT(*)::int AS cnt FROM seen_callers",
-  );
-  const alreadyFilled = (existing.rows[0]?.cnt ?? 0) > 0;
+  // Backfill historical calls into seen_callers.
+  // Normalization is done entirely in SQL so grouping and MIN happen AFTER
+  // all format variants are collapsed to the same canonical phone key.
+  // ON CONFLICT … LEAST ensures reruns are idempotent and self-healing.
+  const result = await pool.query(`
+    INSERT INTO seen_callers (phone, first_seen)
+    SELECT
+      CASE
+        WHEN phone LIKE '00966%'
+          THEN '+966' || substring(phone FROM 6)
+        WHEN phone LIKE '9665%' AND phone NOT LIKE '+%'
+          THEN '+' || phone
+        WHEN phone LIKE '05%' AND length(phone) = 10
+          THEN '+966' || substring(phone FROM 2)
+        WHEN phone ~ '^5[0-9]{8}$'
+          THEN '+966' || phone
+        ELSE phone
+      END                          AS norm_phone,
+      MIN(timestamp::timestamptz)  AS first_seen
+    FROM calls
+    WHERE phone IS NOT NULL AND phone <> ''
+    GROUP BY norm_phone
+    ON CONFLICT (phone) DO UPDATE
+      SET first_seen = LEAST(seen_callers.first_seen, EXCLUDED.first_seen)
+  `);
 
-  if (!alreadyFilled) {
-    const callPhones = await pool.query<{ phone: string; first_seen: Date }>(
-      `SELECT phone, MIN(timestamp::timestamptz) AS first_seen
-       FROM calls
-       WHERE phone IS NOT NULL AND phone <> ''
-       GROUP BY phone`,
-    );
-    for (const row of callPhones.rows) {
-      const normalized = normalizePhone(row.phone);
-      await pool.query(
-        `INSERT INTO seen_callers (phone, first_seen)
-         VALUES ($1, $2)
-         ON CONFLICT (phone) DO NOTHING`,
-        [normalized, row.first_seen],
-      );
-    }
-    if (callPhones.rows.length > 0) {
-      logger.info(
-        { count: callPhones.rows.length },
-        "seen_callers backfilled from calls",
-      );
-    }
+  const backfilled = result.rowCount ?? 0;
+  if (backfilled > 0) {
+    logger.info({ count: backfilled }, "seen_callers backfilled from calls");
   }
 
   logger.info("seen_callers schema ready");
