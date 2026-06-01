@@ -1,0 +1,111 @@
+// newCallers.ts
+// ───────────────────────────────────────────────────────────────────────────
+// منطق "المتصل الجديد" + عدّ العملاء الجدد (اليوم / أمس)
+//
+// القاعدة الأساسية:
+//   • المتصل الجديد يُحدَّد من سجل المكالمات (جدول seen_callers)، وليس من جهات الاتصال.
+//   • القرار يُتّخذ مرة واحدة عند أول مكالمة ويُجمَّد في first_seen.
+//   • لذلك حفظ الرقم في الجهات لاحقاً (من مدير المبيعات أو غيره) لا يغيّر التصنيف أبداً.
+//   • "اليوم / أمس" تُحسب بتوقيت الرياض حتى لا تنزلق المكالمات الليلية ليوم خاطئ.
+// ───────────────────────────────────────────────────────────────────────────
+
+import { Pool } from "pg";
+
+// مرّر pool جاهز من مشروعك، أو استخدم هذا. على Replit عيّن DATABASE_URL في الأسرار (Secrets).
+export const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  // بعض استضافات Postgres (مثل Neon على Replit) تتطلب SSL — فعّل السطر التالي عند الحاجة:
+  // ssl: { rejectUnauthorized: false },
+});
+
+const TZ = "Asia/Riyadh"; // توقيت الرياض
+
+/**
+ * يُنشئ الجدول إذا لم يكن موجوداً. شغّله مرة واحدة عند إقلاع التطبيق.
+ */
+export async function ensureSchema(): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seen_callers (
+      phone      TEXT PRIMARY KEY,
+      first_seen TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `);
+}
+
+/**
+ * يُسجّل أول ظهور للرقم ويُرجع هل هو متصل جديد.
+ *
+ * مهم: نادِه لحظة وصول/التقاط المكالمة (ingestion) — وليس بعد تحليل Whisper/GPT.
+ * يعتمد على INSERT ... ON CONFLICT فيكون ذرّياً (atomic) وآمناً ضد التكرار وسباق التوقيت.
+ *
+ * @returns true إذا كانت أول مكالمة لهذا الرقم (متصل جديد)، false إذا اتصل من قبل.
+ */
+export async function recordCallAndCheckIfNew(phone: string): Promise<boolean> {
+  const normalized = normalizePhone(phone);
+  const { rowCount } = await pool.query(
+    `INSERT INTO seen_callers (phone)
+     VALUES ($1)
+     ON CONFLICT (phone) DO NOTHING`,
+    [normalized]
+  );
+  // rowCount = 1 → تم الإدراج لأول مرة → متصل جديد
+  // rowCount = 0 → الرقم موجود مسبقاً → اتصل من قبل
+  return rowCount === 1;
+}
+
+/**
+ * عدد العملاء الجدد الذين اتصلوا اليوم وأمس (بتوقيت الرياض).
+ * مبني على first_seen المجمَّد، فلا يتأثر بحفظ الجهات لاحقاً ولا يتكرر (كل رقم صف واحد).
+ */
+export async function getNewCallers(): Promise<{ today: number; yesterday: number }> {
+  const { rows } = await pool.query(`
+    SELECT
+      COUNT(*) FILTER (
+        WHERE (first_seen AT TIME ZONE '${TZ}')::date = (now() AT TIME ZONE '${TZ}')::date
+      ) AS new_today,
+      COUNT(*) FILTER (
+        WHERE (first_seen AT TIME ZONE '${TZ}')::date = (now() AT TIME ZONE '${TZ}')::date - 1
+      ) AS new_yesterday
+    FROM seen_callers;
+  `);
+  return {
+    today: Number(rows[0].new_today),
+    yesterday: Number(rows[0].new_yesterday),
+  };
+}
+
+/**
+ * توحيد صيغة الرقم لتفادي اعتبار نفس الرقم "جديداً" بصيغ مختلفة
+ * (مثل +966 و 05 و وجود مسافات/رموز). عدّل القواعد حسب أرقامك الحقيقية.
+ */
+function normalizePhone(raw: string): string {
+  let p = raw.replace(/[\s\-()]/g, "");        // أزل المسافات والرموز
+  if (p.startsWith("00")) p = "+" + p.slice(2); // 00 → +
+  // توحيد الأرقام السعودية إلى الصيغة الدولية:
+  if (p.startsWith("0")) p = "+966" + p.slice(1);     // 05XXXXXXXX → +9665XXXXXXXX
+  else if (/^5\d{8}$/.test(p)) p = "+966" + p;        // 5XXXXXXXX  → +9665XXXXXXXX
+  else if (p.startsWith("966")) p = "+" + p;          // 9665XXXXXX → +9665XXXXXX
+  return p;
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// مثال الاستخدام:
+//   await ensureSchema();                                 // مرة واحدة عند الإقلاع
+//   const isNew = await recordCallAndCheckIfNew(phone);   // عند وصول كل مكالمة
+//   const stats = await getNewCallers();                  // للوحة التحكم → { today, yesterday }
+//
+// مثال راوت Express جاهز (اختياري — فعّله إذا كنت تستخدم Express):
+//
+//   import express from "express";
+//   const app = express();
+//
+//   app.get("/api/new-callers", async (_req, res) => {
+//     try {
+//       const stats = await getNewCallers();
+//       res.json(stats); // { "today": 3, "yesterday": 5 }
+//     } catch (err) {
+//       console.error("new-callers error:", err);
+//       res.status(500).json({ error: "failed to fetch new callers" });
+//     }
+//   });
+// ───────────────────────────────────────────────────────────────────────────

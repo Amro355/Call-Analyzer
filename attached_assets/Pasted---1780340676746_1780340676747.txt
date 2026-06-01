@@ -1,0 +1,49 @@
+صاغ تعليمات تقنية شاملة لربلت بشأن تطبيق المنطق الجديدجاهز. انسخ الرسالة التالية وأعطها لربلت كما هي:
+
+الهدف: غيّر منطق تحديد "المتصل الجديد" من الاعتماد على جدول contacts إلى سجل مكالمات مستقل اسمه seen_callers، بحيث القرار يُتّخذ مرة واحدة عند أول مكالمة ويُجمَّد ولا يتأثر بإضافة الرقم لجهات الاتصال لاحقاً (لا من المستخدم ولا من مدير المبيعات). التعريف المعتمد: أول مكالمة من أي رقم = متصل جديد.
+التغييرات المطلوبة:
+
+قاعدة البيانات — أنشئ الجدول:
+
+sqlCREATE TABLE IF NOT EXISTS seen_callers (
+  phone      TEXT PRIMARY KEY,
+  first_seen TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+منطق التصنيف (sync.ts) — احذف فحص contacts لتحديد is_first_call، وبدّله بالآتي، ونفّذه لحظة وصول المكالمة (ingestion) وليس بعد تحليل Whisper/GPT:
+
+sqlINSERT INTO seen_callers (phone)
+VALUES ($1)
+ON CONFLICT (phone) DO NOTHING;
+-- أُدرج صف (rowCount = 1) → متصل جديد → is_first_call = 1
+-- لم يُدرج (rowCount = 0) → اتصل من قبل → is_first_call = 0
+لا تستعلم من contacts إطلاقاً لهذا العلم. وإذا كان إعداد "متصلون جدد فقط" يعتمد على نفس الفحص، حدّثه ليستخدم نتيجة seen_callers.
+
+database.ts — استدعِ إنشاء الجدول (ensureSchema) عند إقلاع التطبيق.
+تطبيع الأرقام — طبّق دالة موحّدة normalizePhone على الرقم في كل مكان: عند التخزين، عند الاستعلام، وعند الـ backfill. (للسعودية: 05XXXXXXXX و +9665XXXXXXXX يجب أن يصيرا نفس الصيغة، وإلا انحسب نفس الرقم "جديد" مرتين.)
+الـ Dashboard — عدّاد "اليوم / أمس" يقرأ من seen_callers حسب first_seen بتوقيت الرياض:
+
+sqlSELECT
+  COUNT(*) FILTER (WHERE (first_seen AT TIME ZONE 'Asia/Riyadh')::date = (now() AT TIME ZONE 'Asia/Riyadh')::date)     AS new_today,
+  COUNT(*) FILTER (WHERE (first_seen AT TIME ZONE 'Asia/Riyadh')::date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 1) AS new_yesterday
+FROM seen_callers;
+
+مهم جداً — Backfill قبل التشغيل: الجدول يبدأ فارغاً، فبدون تعبئة سيظهر كل المتصلين "جدد" في البداية حتى من اتصل سابقاً. عبّئه من جدول المكالمات الموجود في المشروع (استخدم اسم الجدول وعمودي الرقم والتاريخ الفعليين)، بأقدم مكالمة لكل رقم، مع تطبيق نفس normalizePhone:
+
+sqlINSERT INTO seen_callers (phone, first_seen)
+SELECT <normalized_phone>, MIN(<call_timestamp>)
+FROM <calls_table>
+GROUP BY <normalized_phone>
+ON CONFLICT (phone) DO NOTHING;
+إذا كان التطبيع يحتاج منطقاً برمجياً، نفّذ الـ backfill بسكربت TypeScript يطبّق normalizePhone بدلاً من SQL.
+معايير القبول:
+
+إضافة رقم لجهات الاتصال (قبل أو بعد المكالمة) لا تغيّر تصنيفه نهائياً.
+كل رقم يُحسب "جديد" مرة واحدة فقط.
+عدّاد اليوم/أمس صحيح بتوقيت الرياض ولا يتكرر.
+بعد الـ backfill، الأرقام القديمة لا تظهر كجديدة.
+اعرض لي schema جدول المكالمات الذي استخدمته في الـ backfill للتأكد.
+
+(إذا كانت قاعدة المشروع ليست Postgres، كيّف صيغة التواريخ والـ upsert بما يناسبها.)
+
+لو ربلت رجّع لك schema جدول المكالمات، الصقه هنا وأتأكد إن الـ backfill صحيح قبل ما تشغّله — أو لو طلع أي خطأ بعد التطبيق نصلحه سوا.
