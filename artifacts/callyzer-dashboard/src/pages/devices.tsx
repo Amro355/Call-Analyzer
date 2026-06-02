@@ -1,14 +1,17 @@
 import { Layout } from "@/components/Layout";
-import { useGetDevices, useRecomputeFirstCalls } from "@workspace/api-client-react";
-import { Smartphone, Wifi, WifiOff, RefreshCw } from "lucide-react";
+import { useGetDevices, useRecomputeFirstCalls, useGetRecomputeStatus, getGetRecomputeStatusQueryKey } from "@workspace/api-client-react";
+import { Smartphone, Wifi, WifiOff, RefreshCw, Clock } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 import { useToast } from "@/hooks/use-toast";
+import { useQueryClient } from "@tanstack/react-query";
 
 export default function DevicesPage() {
   const { data: devices, isLoading } = useGetDevices();
   const recompute = useRecomputeFirstCalls();
+  const { data: recomputeStatus } = useGetRecomputeStatus();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
   const handleRecompute = () => {
     recompute.mutate(undefined, {
@@ -17,6 +20,7 @@ export default function DevicesPage() {
           title: "تم إصلاح البيانات ✓",
           description: `تم تحديث ${res.updated} مكالمة من أصل ${res.total} بناءً على التعريف الجديد للمتصلين الجدد.`,
         });
+        queryClient.invalidateQueries({ queryKey: getGetRecomputeStatusQueryKey() });
       },
       onError: () => {
         toast({
@@ -65,6 +69,29 @@ export default function DevicesPage() {
               {recompute.isPending ? "جارٍ الإصلاح..." : "إصلاح البيانات"}
             </button>
           </div>
+          {recomputeStatus?.lastRunAt && (
+            <div className="mt-3 pt-3 border-t border-border/60 flex items-center gap-2 text-xs text-muted-foreground">
+              <Clock size={12} />
+              <span>
+                آخر إصلاح:{" "}
+                <span className="font-medium text-foreground">
+                  {formatDistanceToNow(new Date(recomputeStatus.lastRunAt), { addSuffix: true, locale: ar })}
+                </span>
+              </span>
+              {recomputeStatus.lastUpdatedCount != null && (
+                <>
+                  <span className="text-border">·</span>
+                  <span>
+                    تأثرت{" "}
+                    <span className="font-medium text-foreground">
+                      {recomputeStatus.lastUpdatedCount.toLocaleString("ar-SA")}
+                    </span>{" "}
+                    مكالمة
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">

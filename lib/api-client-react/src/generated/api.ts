@@ -33,6 +33,7 @@ import type {
   HourlyData,
   MissedCallsResponse,
   RecomputeFirstCallsResponse,
+  RecomputeStatusResponse,
   SheetsExportResponse,
   SheetsStatusResponse,
   SyncContactsRequest,
@@ -1583,6 +1584,80 @@ export function useGetCleanupStatus<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetCleanupStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get last recompute run info
+ */
+export const getRecomputeStatusUrl = () => {
+  return `/api/admin/recompute-status`;
+};
+
+export const getRecomputeStatus = async (
+  options?: RequestInit,
+): Promise<RecomputeStatusResponse> => {
+  return customFetch<RecomputeStatusResponse>(getRecomputeStatusUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetRecomputeStatusQueryKey = () => {
+  return [`/api/admin/recompute-status`] as const;
+};
+
+export const getGetRecomputeStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRecomputeStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getRecomputeStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetRecomputeStatusQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getRecomputeStatus>>
+  > = ({ signal }) => getRecomputeStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getRecomputeStatus>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetRecomputeStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRecomputeStatus>>
+>;
+export type GetRecomputeStatusQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get last recompute run info
+ */
+export function useGetRecomputeStatus<
+  TData = Awaited<ReturnType<typeof getRecomputeStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getRecomputeStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetRecomputeStatusQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

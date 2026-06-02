@@ -279,6 +279,13 @@ export interface RecomputeFirstCallsResponse {
   total: number;
 }
 
+export interface RecomputeStatusResponse {
+  /** @nullable */
+  lastRunAt: string | null;
+  /** @nullable */
+  lastUpdatedCount: number | null;
+}
+
 export interface ErrorResponse {
   error: string;
 }

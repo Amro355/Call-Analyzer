@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { pool } from "../lib/database";
+import { pool, getSetting, setSetting } from "../lib/database";
 
 const router: IRouter = Router();
 
@@ -63,6 +63,11 @@ router.post("/admin/recompute-first-calls", async (req, res): Promise<void> => {
 
     await client.query("COMMIT");
 
+    await Promise.all([
+      setSetting("recompute_last_run_at", new Date().toISOString()),
+      setSetting("recompute_last_updated", String(updated)),
+    ]);
+
     res.json({ updated, total });
   } catch (err) {
     await client.query("ROLLBACK");
@@ -70,6 +75,17 @@ router.post("/admin/recompute-first-calls", async (req, res): Promise<void> => {
   } finally {
     client.release();
   }
+});
+
+router.get("/admin/recompute-status", async (_req, res): Promise<void> => {
+  const [lastRunAt, lastUpdatedRaw] = await Promise.all([
+    getSetting("recompute_last_run_at"),
+    getSetting("recompute_last_updated"),
+  ]);
+  res.json({
+    lastRunAt: lastRunAt ?? null,
+    lastUpdatedCount: lastUpdatedRaw != null ? Number(lastUpdatedRaw) : null,
+  });
 });
 
 export default router;
