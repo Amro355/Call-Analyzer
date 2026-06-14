@@ -54,7 +54,9 @@ router.post("/sync", async (req, res): Promise<void> => {
          ON CONFLICT (phone) DO NOTHING`,
         [normalizedPhone, call.timestamp],
       );
-      const isFirst = (seenResult.rowCount ?? 0) > 0 ? 1 : 0;
+      // New caller = first time ever seen AND not a saved contact (no caller_name)
+      const firstTimeSeen = (seenResult.rowCount ?? 0) > 0;
+      const isFirst = (firstTimeSeen && !call.caller_name) ? 1 : 0;
 
       const insertResult = await client.query(
         `INSERT INTO calls (call_id, device_id, phone, caller_name, type, duration, timestamp, is_first_call)
@@ -97,9 +99,8 @@ router.post("/sync", async (req, res): Promise<void> => {
           is_first_call: isFirst,
         });
       } else {
-        // Call already exists — if seen_callers was just inserted (isFirst=1) we must roll it back
-        // to avoid counting this phone as new when the call itself is a duplicate.
-        if (isFirst) {
+        // Call already exists — roll back any seen_callers insert to avoid phantom entries
+        if (firstTimeSeen) {
           await client.query(
             "DELETE FROM seen_callers WHERE phone = $1 AND first_seen = $2::timestamptz",
             [normalizedPhone, call.timestamp],

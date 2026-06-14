@@ -45,12 +45,16 @@ router.get("/dashboard", async (req, res): Promise<void> => {
       "SELECT COUNT(*) as count FROM calls WHERE type = 'MISSED'",
     ),
     queryOne<{ count: string }>(
-      `SELECT COUNT(*) AS count FROM seen_callers
-       WHERE first_seen >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh'`,
+      `SELECT COUNT(*) AS count FROM seen_callers sc
+       LEFT JOIN contacts co ON co.phone = sc.phone
+       WHERE sc.first_seen >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh'
+         AND co.name IS NULL`,
     ),
     queryOne<{ count: string }>(
-      `SELECT COUNT(*) AS count FROM seen_callers
-       WHERE first_seen >= NOW() - INTERVAL '24 hours'`,
+      `SELECT COUNT(*) AS count FROM seen_callers sc
+       LEFT JOIN contacts co ON co.phone = sc.phone
+       WHERE sc.first_seen >= NOW() - INTERVAL '24 hours'
+         AND co.name IS NULL`,
     ),
     queryOne<{ avg: string | null }>(
       "SELECT AVG(duration) as avg FROM calls WHERE type IN ('INCOMING','OUTGOING') AND duration > 0",
@@ -60,6 +64,7 @@ router.get("/dashboard", async (req, res): Promise<void> => {
        FROM seen_callers sc
        LEFT JOIN contacts co ON co.phone = sc.phone
        WHERE sc.first_seen >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh'
+         AND co.name IS NULL
        ORDER BY sc.first_seen DESC
        LIMIT 10`,
     ),
