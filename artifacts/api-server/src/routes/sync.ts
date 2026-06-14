@@ -54,9 +54,8 @@ router.post("/sync", async (req, res): Promise<void> => {
          ON CONFLICT (phone) DO NOTHING`,
         [normalizedPhone, call.timestamp],
       );
-      // New caller = first time ever seen AND not a saved contact (no caller_name)
       const firstTimeSeen = (seenResult.rowCount ?? 0) > 0;
-      const isFirst = (firstTimeSeen && !call.caller_name) ? 1 : 0;
+      const isFirst = firstTimeSeen ? 1 : 0;
 
       const insertResult = await client.query(
         `INSERT INTO calls (call_id, device_id, phone, caller_name, type, duration, timestamp, is_first_call)
